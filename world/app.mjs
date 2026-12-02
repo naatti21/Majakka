@@ -27,7 +27,11 @@ function sync(){
  $('visit').hidden=selected.mode==='remote';$('visit').disabled=!transaction||!nearby||profile.visits.includes(selected.id);
  $('note').textContent=profile.studies.includes(selected.id)?'Field note saved · '+selected.type+' identified.':'';
 }
-function pick(id){$('evidence').value='';selected=records.find(n=>n.id===id)??null;sync();if(selected)$('detail').scrollIntoView({block:'nearest'});}
+function pick(id){
+ const next=records.find(n=>n.id===id)??null;
+ if(next?.id!==selected?.id)$('evidence').value='';
+ selected=next;sync();if(selected)$('detail').scrollIntoView({block:'nearest'});
+}
 function clearRecords(){
  records=[];selected=null;$('places').replaceChildren();map?.setNodes([]);sync();
 }

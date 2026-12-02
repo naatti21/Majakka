@@ -20,7 +20,10 @@ try{
   assert(await p.locator('.maplibregl-canvas').evaluate(c=>!!c.getContext('webgl2')));
   await p.waitForTimeout(500);
   assert.equal(await p.locator('#balance').textContent(),'8');
-  await pin.click();await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
+  await pin.click();await p.locator('#evidence').selectOption('walkup');
+  await p.locator('#places').getByRole('button',{name:'Vanhankirkonpuisto',exact:true}).click();
+  assert.equal(await p.locator('#evidence').inputValue(),'walkup','reselecting the same place must keep an unsaved answer');
+  await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
   if(width===390){
    const session=await ctx.newCDPSession(p);
    await session.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'denied',origin:new URL(base).origin,browserContextId:(await session.send('Target.getTargetInfo')).targetInfo.browserContextId});
