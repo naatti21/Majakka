@@ -14,6 +14,7 @@ try{
   await p.route('https://tiles.openfreemap.org/**',r=>r.abort());
   const started=performance.now();
   await p.goto(base);
+  await p.locator('#begin').click();
   const pin=p.locator('.pin').filter({hasText:'Vanhankirkonpuisto'});
   await pin.waitFor({timeout:15000}).catch(async e=>{throw Error(e.message+' '+JSON.stringify(errors)+' '+await p.locator('body').innerText());});
   console.log(width+' px: first selectable mapped node in '+Math.round(performance.now()-started)+' ms (desktop Chromium).');
@@ -65,7 +66,7 @@ try{
   }});
  });
  await movement.route('https://tiles.openfreemap.org/**',r=>r.abort());
- await movement.goto(base);await movement.locator('.pin').waitFor();await movement.locator('#gps').click();
+ await movement.goto(base);await movement.locator('#begin').click();await movement.locator('.pin').waitFor();await movement.locator('#gps').click();
  for(let i=0;i<=5;i++){
   await movement.clock.fastForward(15000);
   await movement.evaluate(i=>window.deliverFix({timestamp:Date.now(),coords:{
@@ -80,13 +81,39 @@ try{
   const get=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(t,...args){return t.startsWith('webgl')?null:get.call(this,t,...args);};
  });
- await page.goto(base);await page.waitForSelector('canvas.flat');
+ await page.goto(base);await page.locator('#begin').click();await page.waitForSelector('canvas.flat');
  await page.locator('#places button').first().click();assert(await page.locator('#detail').isVisible());
  console.log('WebGL unavailable: selectable 2D atlas passed.');
  const denied=await browser.newPage();
  await denied.addInitScript(()=>{Object.defineProperty(window,'indexedDB',{get(){throw Error('Storage denied');}});});
- await denied.goto(base);await denied.locator('.pin').waitFor();await denied.locator('.pin').click();
+ await denied.goto(base);await denied.locator('#begin').click();await denied.locator('.pin').waitFor();await denied.locator('.pin').click();
  assert(await denied.locator('#study').isDisabled());
  assert.match(await denied.locator('#response').textContent(),/Journal unavailable/);
  console.log('Denied storage: atlas usable, writes disabled.');
+ // World Loop 1.0: awaken three landmarks, bond Kaiku, close a field, station a Guardian.
+ const loop=await (await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true})).newPage(),loopErrors=[];
+ loop.on('pageerror',e=>loopErrors.push(e.message));
+ await loop.route('https://tiles.openfreemap.org/**',r=>r.abort());
+ await loop.goto(base);await loop.locator('#begin').click();await loop.locator('.gnode').first().waitFor();
+ const place=name=>loop.locator('#places button',{hasText:name}).click();
+ const names=['Museokeskus Vapriikki','Tampereen tuomiokirkko','Muumimuseo'];
+ for(const n of names){await place(n);await loop.locator('#awaken').click();await loop.waitForFunction(n=>document.querySelector('#family').textContent.includes('Awakened'),n);}
+ assert.equal(await loop.locator('#balance').textContent(),'2');
+ for(let k=0;k<2;k++){
+  await loop.locator('.kaiku:not(.answered)').first().evaluate(e=>e.click());await loop.waitForSelector('.encounter');
+  for(let i=0;i<3;i++){await loop.waitForSelector('.encounter[data-aligned=true]');await loop.locator('.enc-tap').click();await loop.waitForTimeout(450);}
+  await loop.locator('.enc-leave').click();
+ }
+ assert.match(await loop.locator('#kaiku-count').textContent(),/\([12]\)/);
+ const link=async(a,b)=>{await place(a);const v=await loop.locator('#link-target option',{hasText:b}).getAttribute('value');await loop.locator('#link-target').selectOption(v);await loop.locator('#link').click();await loop.waitForTimeout(250);};
+ await link(names[0],names[1]);await loop.locator('#channel').click();await loop.waitForTimeout(250);
+ await link(names[1],names[2]);await link(names[2],names[0]);
+ await loop.locator('[data-tab=journal]').click();
+ assert.match(await loop.locator('#stats').textContent(),/3 Nodes awakened · 3 links · 1 fields/);
+ await loop.locator('[data-tab=talents]').click();await loop.locator('.talent button').first().click();
+ await loop.reload();await loop.locator('.gnode').first().waitFor();await loop.waitForSelector('#map[data-ready="true"]');await loop.waitForTimeout(800);
+ assert(Number(await loop.locator('#level').textContent())>=3);
+ await loop.screenshot({path:output+'/world-loop-412.png'});
+ assert.deepEqual(loopErrors,[]);
+ console.log('World loop: 3 Nodes, Kaiku bonds, field closed, talent spent and persisted.');
 }finally{await browser.close();}

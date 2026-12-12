@@ -10,16 +10,41 @@ const offline=()=>({version:8,'font-faces':{Inter:[{url:new URL(cdn?'https://unp
  {id:'streets',type:'line',source:'streets',filter:['==','kind','street'],paint:{'line-color':'#506269','line-width':['interpolate',['linear'],['zoom'],12,.45,17,2.2]}},
  {id:'street-labels',type:'symbol',source:'streets',filter:['has','name'],minzoom:14,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Inter'],'text-size':11,'symbol-spacing':180},paint:{'text-color':'#bac8c8','text-halo-color':'#17292f','text-halo-width':1.5}}
 ]});
-export function createMap(host,onMove,onPick,status){
- const map=new lib.Map({container:host,style:offline(),center:[23.761,61.499],zoom:15.7,pitch:42,maxPitch:65,canvasContextAttributes:{antialias:true}});
+export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
+ const map=new lib.Map({container:host,style:offline(),center:[23.763,61.4995],zoom:14.3,pitch:42,maxPitch:65,canvasContextAttributes:{antialias:true}});
  let nodes=[],layer,marker,fix=null,online=false,usingLocal=true,disposed=false;
- const pins=new Map();
+ let game={nodes:[],links:[],fields:[],kaiku:[]};
+ const pins=new Map(),gpins=new Map(),kpins=new Map();
+ const inView=p=>map.getBounds().contains([p.lng,p.lat]);
+ // Game overlay: landmark Nodes, personal links/fields and shared Kaiku signals.
+ function syncGame(){
+  if(!map.getSource('links')||disposed)return;
+  const line=l=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:l.map(p=>[p.lng,p.lat])}});
+  map.getSource('links').setData(fc(game.links.map(line)));
+  map.getSource('fields').setData(fc(game.fields.map(f=>({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[...f,f[0]].map(p=>[p.lng,p.lat])]}}))));
+  const shown=game.nodes.filter(n=>inView(n.location));
+  for(const [id,m] of gpins)if(!shown.some(n=>n.id===id)){m.remove();gpins.delete(id);}
+  for(const n of shown){
+   let m=gpins.get(n.id);
+   if(!m){const b=document.createElement('button');b.className='gnode';b.onclick=()=>onPick(n.id);
+    b.innerHTML='<i></i><span></span>';b.querySelector('span').textContent=n.name;
+    m=new lib.Marker({element:b,anchor:'bottom'}).setLngLat([n.location.lng,n.location.lat]).addTo(map);gpins.set(n.id,m);}
+   m.getElement().classList.toggle('awake',n.awakened);m.getElement().classList.toggle('guarded',Boolean(n.guarded));
+  }
+  const ks=map.getZoom()>=14?game.kaiku.filter(k=>inView(k.location)).slice(0,40):[];
+  for(const [id,m] of kpins)if(!ks.some(k=>k.id===id)){m.remove();kpins.delete(id);}
+  for(const k of ks){
+   let m=kpins.get(k.id);
+   if(!m){m=new lib.Marker({element:kaikuElement(k,onKaiku),anchor:'bottom'}).setLngLat([k.location.lng,k.location.lat]).addTo(map);kpins.set(k.id,m);}
+   m.getElement().classList.toggle('answered',Boolean(k.answered));
+  }
+ }
  function sync(){
   if(!map.getSource('nodes')||disposed)return;
   const visible=nodes.filter(n=>n.location&&map.getBounds().contains([n.location.lng,n.location.lat]));
-  const near=map.getZoom()>=15?visible.slice(0,8):[];
+  const near=map.getZoom()>=14.2?visible.slice(0,8):[];
   map.getSource('nodes').setData(fc(visible.map(n=>({type:'Feature',properties:{id:n.id},geometry:{type:'Point',coordinates:[n.location.lng,n.location.lat]}}))));
-  layer?.update(near);
+  layer?.update([...near,...game.nodes.filter(n=>n.awakened&&n.type&&inView(n.location)).slice(0,8)]);
   for(const [id,m] of pins)if(!near.some(n=>n.id===id)){m.remove();pins.delete(id);}
   for(const n of near)if(!pins.has(n.id)){
    const b=document.createElement('button');b.className='pin';b.textContent=n.name;b.onclick=()=>onPick(n.id);
@@ -30,10 +55,14 @@ export function createMap(host,onMove,onPick,status){
   if(map.getSource('nodes'))return;
   map.addSource('nodes',{type:'geojson',data:fc([]),cluster:true,clusterRadius:36,clusterMaxZoom:14});
   map.addLayer({id:'signals',type:'circle',source:'nodes',paint:{'circle-radius':['case',['has','point_count'],13,8],'circle-color':'#efc479','circle-stroke-color':'#153333','circle-stroke-width':3}});
+  map.addSource('fields',{type:'geojson',data:fc([])});map.addSource('links',{type:'geojson',data:fc([])});
+  map.addLayer({id:'fields',type:'fill',source:'fields',paint:{'fill-color':'#7fe3ef','fill-opacity':.16}});
+  map.addLayer({id:'links-glow',type:'line',source:'links',paint:{'line-color':'#7fe3ef','line-width':7,'line-opacity':.18,'line-blur':3}});
+  map.addLayer({id:'links',type:'line',source:'links',paint:{'line-color':'#c9fbff','line-width':1.6}});
   try{layer=beaconLayer(lib);map.addLayer(layer);}catch{layer=null;status('2D map · model rendering unavailable');}
-  sync();moved();
+  sync();syncGame();moved();
  }
- function moved(){const b=map.getBounds();onMove([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]);sync();}
+ function moved(){const b=map.getBounds();onMove([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]);sync();syncGame();}
  map.on('style.load',setup);
  map.on('idle',()=>{host.dataset.ready='true';});
  map.on('moveend',moved);
@@ -59,12 +88,22 @@ export function createMap(host,onMove,onPick,status){
    online=true;usingLocal=false;map.setStyle(style,{diff:false});status('OpenFreeMap · vector map');
   }catch{local();}
  });
- const api={setNodes(list){nodes=list;sync();},center(x,y){map.jumpTo({center:[x,y],zoom:15.7});},
+ const api={setNodes(list){nodes=list;sync();},setGame(g){game=g;syncGame();sync();},center(x,y,z=14.3){map.jumpTo({center:[x,y],zoom:z});},
   gps(p){
    fix=p;
    if(!fix){marker?.remove();marker=null;return;}
    if(!marker){const el=document.createElement('div');el.className='avatar';el.setAttribute('aria-label','Your GPS position');marker=new lib.Marker({element:el});}
    marker.setLngLat([fix.lng,fix.lat]).addTo(map);
-  },dispose(){disposed=true;for(const m of pins.values())m.remove();marker?.remove();map.remove();}};
+  },dispose(){disposed=true;for(const m of [...pins.values(),...gpins.values(),...kpins.values()])m.remove();marker?.remove();map.remove();}};
  return api;
+}
+
+// Shared Kaiku signal marker: species art where it exists, otherwise an element orb.
+export function kaikuElement(k,onKaiku){
+ const b=document.createElement('button');b.className='kaiku';b.style.setProperty('--tint',k.color);
+ b.setAttribute('aria-label',k.name+' signal');
+ if(k.sprite){const img=document.createElement('img');img.src=k.sprite;img.alt='';b.append(img);}
+ else{const orb=document.createElement('span');orb.className='orb';orb.textContent=k.name[0];b.append(orb);}
+ b.onclick=e=>{e.stopPropagation();onKaiku(k.id);};
+ return b;
 }

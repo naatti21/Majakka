@@ -1,6 +1,11 @@
 import '../walk-energy.js';
 import {createWallet,grantEarnedLumen,channelLumen,WALLET_LIMITS} from '../game-rules/wallet.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
+import {initialGame,validateGame,reduceGame,GAME_ACTIONS} from './game/progress.mjs';
+import {GAME} from './game/config.mjs';
+const logs=new WeakMap();
+// Feedback (XP, missions, sounds) produced by the action that created this state.
+export const logOf=state=>logs.get(state)??[];
 
 export const pilot=Object.freeze({version:'s1.1',reach:150,maxAge:20000,speed:4.5});
 const geo=p=>({latitude:p.lat,longitude:p.lng});
@@ -27,26 +32,29 @@ export function motionSession(){
   clear(){walk.reset();prior=null;}
  };
 }
-export function initial(){return {schema:1,wallet:createWallet(),studies:[],visits:[],lastMove:0};}
-export function validate(s){
- const w=s?.wallet;
- if(s?.schema!==1||!Number.isSafeInteger(w?.balance)||w.balance<0||w.balance>WALLET_LIMITS.cap||
+export function initial(){return {schema:2,wallet:createWallet(),studies:[],visits:[],lastMove:0,game:initialGame()};}
+// Schema 1 (GPS World S1) records keep their wallet and notes and gain an empty game.
+export function migrate(s){return s?.schema===1?{...s,schema:2,game:initialGame()}:s;}
+export function validate(record){
+ const s=migrate(record),w=s?.wallet;
+ if(s?.schema!==2||!Number.isSafeInteger(w?.balance)||w.balance<0||w.balance>WALLET_LIMITS.cap||
  !Array.isArray(w.earned)||w.earned.some(e=>!Number.isSafeInteger(e?.atMs)||e.atMs<0||!Number.isSafeInteger(e.amount)||e.amount<=0)||
  !(w.lastChannelAtMs===null||Number.isSafeInteger(w.lastChannelAtMs)&&w.lastChannelAtMs>=0)||
  !Number.isSafeInteger(s.lastMove)||s.lastMove<0||
  ![s.studies,s.visits].every(list=>Array.isArray(list)&&list.every(id=>typeof id==='string'&&id.length<180)))throw Error('Unrecognized local record. Saved data was preserved.');
+ validateGame(s.game);
  return s;
 }
 export function reduce(state,action,now){
- validate(state);
- const s=structuredClone(state);
+ const s=structuredClone(validate(state)),log=[];
+ logs.set(s,log);
  if(action.kind==='NodeAction'){
   const {node,mode,fix}=action;
   if(!node?.id||!['study','visit'].includes(mode))throw Error('Unknown node action.');
   if(mode==='visit'&&!reach(fix,node,now))throw Error('A fresh nearby location is required.');
   if(mode==='study'&&action.evidence!==node.mode)throw Error('Review the source and access information before recording the finding.');
   const list=mode==='study'?s.studies:s.visits;
-  if(!list.includes(node.id))list.push(node.id);
+  if(!list.includes(node.id)){list.push(node.id);s.game.xp+=GAME.xp[mode];log.push({xp:GAME.xp[mode]});}
  }else if(action.kind==='Movement'){
   if(!Number.isSafeInteger(action.time)||action.time<0||action.time>now)throw Error("Invalid movement time.");
   if(action.time<=s.lastMove)return s;
@@ -56,6 +64,9 @@ export function reduce(state,action,now){
   const credit=channelLumen(s.wallet,now);
   if(!credit.ok)throw Error(credit.reason==='CHANNEL_COOLDOWN'?'Channel is recharging.':'Lumen capacity reached.');
   s.wallet=credit.wallet;
+  log.push(...reduceGame(s,{kind:'GuardianTribute'},now));
+ }else if(GAME_ACTIONS.includes(action.kind)&&action.kind!=='GuardianTribute'){
+  log.push(...reduceGame(s,action,now));
  }else throw Error('Unsupported pilot action.');
  return s;
 }
