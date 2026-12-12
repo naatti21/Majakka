@@ -1,0 +1,158 @@
+{
+ "version": "landmarks-2026-10-26",
+ "notice": "Real OpenStreetMap landmark feature centres from pilot-sites.js. Remote play only: not a claim of pedestrian access or a walking destination.",
+ "records": [
+  {
+   "id": "osm:way/23704451",
+   "name": "Museokeskus Vapriikki",
+   "type": "Commons",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50297,
+    "lng": 23.76029
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/23704451",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/23704451",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/88874701",
+   "name": "Tampereen tuomiokirkko",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50249,
+    "lng": 23.76985
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/88874701",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/88874701",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/680725378",
+   "name": "Näsinneula",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50496,
+    "lng": 23.74329
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/680725378",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/680725378",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/88360590",
+   "name": "Sara Hildénin taidemuseo",
+   "type": "Prism",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50516,
+    "lng": 23.74078
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/88360590",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/88360590",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:node/4868406530",
+   "name": "Muumimuseo",
+   "type": "Commons",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49607,
+    "lng": 23.7829
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "node/4868406530",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/node/4868406530",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:node/10087202868",
+   "name": "Hatanpään kartano",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.48339,
+    "lng": 23.75085
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "node/10087202868",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/node/10087202868",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/87736814",
+   "name": "Nokian kirkko",
+   "type": "Archive",
+   "region": "nokia",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.47981,
+    "lng": 23.53205
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/87736814",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/87736814",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/1336202931",
+   "name": "Hinttalan kotiseutumuseo",
+   "type": "Commons",
+   "region": "nokia",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.4805,
+    "lng": 23.52848
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/1336202931",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/1336202931",
+    "license": "ODbL-1.0",
+    "date": "2026-10-26"
+   }
+  }
+ ]
+}

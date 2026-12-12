@@ -8,6 +8,7 @@ on:
       - 'game-rules/**'
       - 'world-data/**'
       - 'tests/gps-world.test.mjs'
+      - 'tests/world-game.test.mjs'
       - '.github/workflows/gps-world.yml'
 permissions:
   contents: read

@@ -1,3 +1,15 @@
+# Majakka World Loop v1.0 — playable GPS world pilot (current, 12 December 2026)
+
+Open `world/` (see `docs/GPS_WORLD_S0_S1.md` for local start). Awaken real landmark
+Nodes with Lumen, answer shared Kaiku signals in a timing encounter, bond Flintail,
+Mosswake and Veilmoth, weave non-crossing links, close Resonance fields, level up,
+pick classless talents and station Guardians. Everything can be played remotely; GPS
+walking adds Lumen and free nearby encounters. Details, provisional numbers and the
+inventory of what was carried over from earlier prototypes:
+[World Loop v1.0 + legacy inventory](docs/MAJAKKA_WORLD_LOOP_v1.0_AND_LEGACY_INVENTORY.md).
+
+---
+
 # Majakka v0.11.1 — Place-first Landmark Alpha (current, 26 October 2026)
 
 > **Jatkaako uusi keskustelu tätä projektia?** Aloita tiedostosta [PROJECT-HANDOFF.md](PROJECT-HANDOFF.md). Flintailin hyväksytty hahmo- ja animaatiolinja: [Kaiku Visual Pipeline](docs/KAIKU-FLINTAIL-VISUAL-PIPELINE-v0.1.md).
