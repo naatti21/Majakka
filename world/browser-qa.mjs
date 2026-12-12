@@ -95,6 +95,9 @@ try{
  loop.on('pageerror',e=>loopErrors.push(e.message));
  await loop.route('https://tiles.openfreemap.org/**',r=>r.abort());
  await loop.goto(base);await loop.locator('#begin').click();await loop.locator('.gnode').first().waitFor();
+ // Markers must stay anchored to the map: no CSS animation may override MapLibre's transform.
+ const spot=()=>loop.evaluate(()=>['.kaiku','.gnode'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.x),Math.round(r.y)];}));
+ await loop.locator('.kaiku').first().waitFor();const before=await spot();await loop.waitForTimeout(1300);assert.deepEqual(await spot(),before);
  const place=name=>loop.locator('#places button',{hasText:name}).click();
  const names=['Museokeskus Vapriikki','Tampereen tuomiokirkko','Muumimuseo'];
  for(const n of names){await place(n);await loop.locator('#awaken').click();await loop.waitForFunction(n=>document.querySelector('#family').textContent.includes('Awakened'),n);}
