@@ -49,7 +49,8 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
   const towers=new Map();
   for(const n of near)towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:false});
   for(const n of game.nodes)if(inView(n.location))towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:n.awakened,guarded:n.guarded});
-  const ks=map.getZoom()>=14?game.kaiku.filter(k=>!k.answered&&inView(k.location)).slice(0,40):[];
+  // Same capped set as the tap targets in syncGame, so every drawn creature can be tapped.
+  const ks=map.getZoom()>=14?game.kaiku.filter(k=>inView(k.location)).slice(0,40).filter(k=>!k.answered):[];
   layer.setScene({towers:[...towers.values()].slice(0,24),links:game.links,fields:game.fields,kaiku:ks});
  }
  function sync(){
