@@ -19,7 +19,7 @@ for(const pkg of ['maplibre-gl','three','@fontsource/inter']){
   try{await copy(dir+'/'+f,target+'/'+f);}catch(e){if(f==='LICENSE.txt'||f==='LICENSE'){if(e.code==='ENOENT')continue;}throw e;}
  }
 }
-for(const p of ['world/index.html','world/map.mjs','world/beacons.mjs']){
+for(const p of ['world/index.html','world/map.mjs','world/beacons.mjs','world/game/kaiku-studio.html']){
  const file=resolve(out,p);
  await writeFile(file,(await readFile(file,'utf8')).replaceAll('node_modules/','vendor/'));
 }

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Majakka · Kaiku studio</title>
+<style>html,body{margin:0;height:100%;background:#0e1b20;color:#d7e2df;font:14px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;padding:12px}button{background:#1d3438;color:#fff;border:1px solid #3d5a59;border-radius:20px;padding:8px 14px}button[aria-pressed=true]{background:#7fe3ef;color:#10252a}</style></head>
+<body><canvas id="c"></canvas><div id="bar"></div>
+<script type="module">
+// Close-up viewer for the procedural Kaiku models used on the map. ?species=FLINTAIL&yaw=40
+const cdn=location.hostname.endsWith('.github.io')||new URLSearchParams(location.search).get('deps')==='cdn';
+const THREE=await import(cdn?'https://unpkg.com/three@0.178.0/build/three.module.js':'../node_modules/three/build/three.module.js');
+const {buildCreature,CREATURE_IDS}=await import('./creatures.mjs');
+const q=new URLSearchParams(location.search),canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(devicePixelRatio);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(32,1,.1,50);
+scene.add(new THREE.HemisphereLight(0xdff4ff,0x22343a,1.9));
+const sun=new THREE.DirectionalLight(0xfff0d6,2.6);sun.position.set(-3,6,3.5);scene.add(sun);
+const rim=new THREE.DirectionalLight(0x9fdcff,1.7);rim.position.set(2.5,3,-6);scene.add(rim);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(1.2,48).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x1c3036,roughness:1}));scene.add(ground);
+let current=null,rigged=null,yaw=+(q.get('yaw')??35)*Math.PI/180;
+function show(id){
+ if(current){scene.remove(current);current.traverse(o=>{if(o.isMesh)o.geometry.dispose();});}
+ rigged=buildCreature(THREE,id);current=new THREE.Group();
+ rigged.objects=rigged.parts.map(p=>{const g=new THREE.Group();for(const m of p.meshes)g.add(new THREE.Mesh(m.geometry,m.material));g.matrixAutoUpdate=false;current.add(g);return g;});
+ scene.add(current);for(const b of document.querySelectorAll('#bar button'))b.setAttribute('aria-pressed',String(b.textContent===id));
+}
+const world=[],anim=new THREE.Matrix4(),tmp=new THREE.Matrix4(),base=new THREE.Matrix4();
+function frame(now){
+ const t=q.has('t')?+q.get('t'):now/1000;
+ const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+ const hgt=+(q.get('h')??1.35);camera.position.set(Math.sin(yaw)*3.2,hgt,Math.cos(yaw)*3.2);camera.lookAt(0,.5,0);
+ base.makeRotationY(0);
+ rigged.parts.forEach((p,i)=>{if(p.anim)p.anim(t,anim,0);else anim.identity();tmp.multiplyMatrices(p.parent<0?base:world[p.parent],p.rest);world[i]=(world[i]??new THREE.Matrix4()).multiplyMatrices(tmp,anim);rigged.objects[i].matrix.copy(world[i]);});
+ renderer.render(scene,camera);if(!q.has('t'))requestAnimationFrame(frame);else document.body.dataset.ready='true';
+}
+for(const id of CREATURE_IDS){const b=document.createElement('button');b.textContent=id;b.onclick=()=>show(id);document.getElementById('bar').append(b);}
+let dragging=null;canvas.onpointerdown=e=>{dragging=e.clientX;};onpointerup=()=>{dragging=null;};onpointermove=e=>{if(dragging!==null){yaw-=(e.clientX-dragging)/150;dragging=e.clientX;}};
+show(CREATURE_IDS.includes(q.get('species'))?q.get('species'):'FLINTAIL');requestAnimationFrame(frame);
+</script></body></html>
