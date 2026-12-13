@@ -104,7 +104,9 @@ try{
  assert.equal(await loop.locator('#balance').textContent(),'2');
  for(let k=0;k<2;k++){
   await loop.locator('.kaiku:not(.answered)').first().evaluate(e=>e.click());await loop.waitForSelector('.encounter');
-  for(let i=0;i<3;i++){await loop.waitForSelector('.encounter[data-aligned=true]');await loop.locator('.enc-tap').click();await loop.waitForTimeout(450);}
+  // Tap inside the page on the frame the pulse is aligned: a driver round trip can take longer
+  // than the whole window on a slow CI runner, which made this check flaky on main too.
+  for(let i=0;i<3;i++){await loop.locator('.enc-tap').evaluate(tap=>new Promise(done=>{const box=tap.closest('.encounter');(function wait(){if(box.dataset.aligned==='true'){tap.click();done();}else requestAnimationFrame(wait);})();}));await loop.waitForTimeout(450);}
   await loop.locator('.enc-leave').click();
  }
  assert.match(await loop.locator('#kaiku-count').textContent(),/\([12]\)/);
