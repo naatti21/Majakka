@@ -109,7 +109,7 @@ try{
   for(let i=0;i<3;i++){await loop.locator('.enc-tap').evaluate(tap=>new Promise(done=>{const box=tap.closest('.encounter');(function wait(){if(box.dataset.aligned==='true'){tap.click();done();}else requestAnimationFrame(wait);})();}));await loop.waitForTimeout(450);}
   await loop.locator('.enc-leave').click();
  }
- assert.match(await loop.locator('#kaiku-count').textContent(),/\([12]\)/);
+ assert.match(await loop.locator('#kaiku-count').textContent(),/\([12]\)/,'No Kaiku bonded · '+await loop.locator('#response').textContent()+' · '+JSON.stringify(loopErrors));
  const link=async(a,b)=>{await place(a);const v=await loop.locator('#link-target option',{hasText:b}).getAttribute('value');await loop.locator('#link-target').selectOption(v);await loop.locator('#link').click();await loop.waitForTimeout(250);};
  await link(names[0],names[1]);await loop.locator('#channel').click();await loop.waitForTimeout(250);
  await link(names[1],names[2]);await link(names[2],names[0]);
