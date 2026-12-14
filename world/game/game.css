@@ -27,3 +27,8 @@
 @media(max-width:420px){h1{font-size:24px}.hud{gap:8px}.xpbar{width:52px}}
 
 @media(max-width:799px){#chart{height:clamp(320px,58svh,640px)}}
+
+/* 3D map: the WebGL layer draws lighthouses and Kaiku; markers stay as still, invisible tap targets. */
+.w3d .gnode i{width:64px;height:92px;border:0;border-radius:0;background:none;box-shadow:none}.w3d .gnode.awake i{background:none;box-shadow:none}.w3d .gnode.guarded i{outline:0}
+.w3d .kaiku:not(.answered){width:64px;height:70px;filter:none}.w3d .kaiku:not(.answered)>*{visibility:hidden}
+.w3d .kaiku.answered img{width:30px}.w3d .kaiku.answered .orb{width:20px;height:20px;font-size:10px}

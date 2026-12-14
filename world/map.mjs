@@ -12,8 +12,9 @@ const offline=()=>({version:8,'font-faces':{Inter:[{url:new URL(cdn?'https://unp
 ]});
 export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
  const map=new lib.Map({container:host,style:offline(),center:[23.763,61.4995],zoom:14.3,pitch:42,maxPitch:65,canvasContextAttributes:{antialias:true}});
+ if(new URLSearchParams(location.search).has('qa'))globalThis.majakkaMap=map; // browser QA camera control only
  let nodes=[],layer,marker,fix=null,online=false,usingLocal=true,disposed=false;
- let game={nodes:[],links:[],fields:[],kaiku:[]};
+ let game={nodes:[],links:[],fields:[],kaiku:[],candidates:[]};
  const pins=new Map(),gpins=new Map(),kpins=new Map();
  const inView=p=>map.getBounds().contains([p.lng,p.lat]);
  // Game overlay: landmark Nodes, personal links/fields and shared Kaiku signals.
@@ -22,13 +23,14 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
   const line=l=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:l.map(p=>[p.lng,p.lat])}});
   map.getSource('links').setData(fc(game.links.map(line)));
   map.getSource('fields').setData(fc(game.fields.map(f=>({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[...f,f[0]].map(p=>[p.lng,p.lat])]}}))));
+  map.getSource('candidates').setData(fc((game.candidates??[]).map(line)));
   const shown=game.nodes.filter(n=>inView(n.location));
   for(const [id,m] of gpins)if(!shown.some(n=>n.id===id)){m.remove();gpins.delete(id);}
   for(const n of shown){
    let m=gpins.get(n.id);
    if(!m){const b=document.createElement('button');b.className='gnode';b.onclick=()=>onPick(n.id);
     b.innerHTML='<i></i><span></span>';b.querySelector('span').textContent=n.name;
-    m=new lib.Marker({element:b,anchor:'bottom'}).setLngLat([n.location.lng,n.location.lat]).addTo(map);gpins.set(n.id,m);}
+    m=new lib.Marker({element:b,anchor:'bottom',offset:layer?[0,20]:[0,0]}).setLngLat([n.location.lng,n.location.lat]).addTo(map);gpins.set(n.id,m);}
    m.getElement().classList.toggle('awake',n.awakened);m.getElement().classList.toggle('guarded',Boolean(n.guarded));
   }
   const ks=map.getZoom()>=14?game.kaiku.filter(k=>inView(k.location)).slice(0,40):[];
@@ -38,13 +40,25 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
    if(!m){m=new lib.Marker({element:kaikuElement(k,onKaiku),anchor:'bottom'}).setLngLat([k.location.lng,k.location.lat]).addTo(map);kpins.set(k.id,m);}
    m.getElement().classList.toggle('answered',Boolean(k.answered));
   }
+  scene3d();
+ }
+ // The 3D layer draws every lighthouse, link, field and unanswered Kaiku in view.
+ function scene3d(){
+  if(!layer)return;
+  const near=map.getZoom()>=14.2?nodes.filter(n=>n.location&&inView(n.location)).slice(0,8):[];
+  const towers=new Map();
+  for(const n of near)towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:false});
+  for(const n of game.nodes)if(inView(n.location))towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:n.awakened,guarded:n.guarded});
+  // Same capped set as the tap targets in syncGame, so every drawn creature can be tapped.
+  const ks=map.getZoom()>=14?game.kaiku.filter(k=>inView(k.location)).slice(0,40).filter(k=>!k.answered):[];
+  layer.setScene({towers:[...towers.values()].slice(0,24),links:game.links,fields:game.fields,kaiku:ks});
  }
  function sync(){
   if(!map.getSource('nodes')||disposed)return;
   const visible=nodes.filter(n=>n.location&&map.getBounds().contains([n.location.lng,n.location.lat]));
   const near=map.getZoom()>=14.2?visible.slice(0,8):[];
   map.getSource('nodes').setData(fc(visible.map(n=>({type:'Feature',properties:{id:n.id},geometry:{type:'Point',coordinates:[n.location.lng,n.location.lat]}}))));
-  layer?.update([...near,...game.nodes.filter(n=>n.awakened&&n.type&&inView(n.location)).slice(0,8)]);
+  scene3d();
   for(const [id,m] of pins)if(!near.some(n=>n.id===id)){m.remove();pins.delete(id);}
   for(const n of near)if(!pins.has(n.id)){
    const b=document.createElement('button');b.className='pin';b.textContent=n.name;b.onclick=()=>onPick(n.id);
@@ -57,9 +71,11 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
   map.addLayer({id:'signals',type:'circle',source:'nodes',paint:{'circle-radius':['case',['has','point_count'],13,8],'circle-color':'#efc479','circle-stroke-color':'#153333','circle-stroke-width':3}});
   map.addSource('fields',{type:'geojson',data:fc([])});map.addSource('links',{type:'geojson',data:fc([])});
   map.addLayer({id:'fields',type:'fill',source:'fields',paint:{'fill-color':'#7fe3ef','fill-opacity':.16}});
+  map.addSource('candidates',{type:'geojson',data:fc([])});
+  map.addLayer({id:'candidates',type:'line',source:'candidates',paint:{'line-color':'#ffd98a','line-width':2,'line-opacity':.75,'line-dasharray':[2,2]}});
   map.addLayer({id:'links-glow',type:'line',source:'links',paint:{'line-color':'#7fe3ef','line-width':7,'line-opacity':.18,'line-blur':3}});
   map.addLayer({id:'links',type:'line',source:'links',paint:{'line-color':'#c9fbff','line-width':1.6}});
-  try{layer=beaconLayer(lib);map.addLayer(layer);}catch{layer=null;status('2D map · model rendering unavailable');}
+  try{layer=beaconLayer(lib);map.addLayer(layer);host.classList.add('w3d');for(const [id,o] of [['links-glow',.07],['links',.35]])map.setPaintProperty(id,'line-opacity',o);}catch{layer=null;host.classList.remove('w3d');status('2D map · model rendering unavailable');}
   sync();syncGame();moved();
  }
  function moved(){const b=map.getBounds();onMove([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]);sync();syncGame();}

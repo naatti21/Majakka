@@ -152,6 +152,7 @@ function nodePanel(n,awake){
   const keep=$('link-target').value;
   $('link-target').replaceChildren(...(others.length?others.map(o=>option(o.id,`${nameOf(o.id)} · ${o.d.toFixed(1)} km${o.why?' · ✕':''}`)):[option('','Awaken another Node first')]));
   if(others.some(o=>o.id===keep))$('link-target').value=keep;
+  else{const best=others.find(o=>!o.why);if(best)$('link-target').value=best.id;}
   const chosen=others.find(o=>o.id===$('link-target').value);
   $('link-why').textContent=chosen?.why??(others.length?`Range ${linkRange(g())} km. Threads cannot cross.`:'');
   $('link').disabled=!chosen||Boolean(chosen.why)||profile.wallet.balance<GAME.linkCost;
@@ -162,6 +163,11 @@ function nodePanel(n,awake){
  }
 }
 $('link-target').onchange=()=>sync();
+// Awakened Nodes the selected one can link to right now: shown as dashed threads on the map.
+function linkCandidates(G){
+ if(!selected||!G.nodes[selected.id])return [];
+ return Object.keys(G.nodes).filter(id=>id!==selected.id&&!linkCheck(G,selected.id,id));
+}
 $('awaken').onclick=async()=>{if(selected&&await commit({kind:'Awaken',node:selected}))renderGame();};
 $('link').onclick=()=>selected&&commit({kind:'Link',a:selected.id,b:$('link-target').value});
 $('guard').onclick=()=>selected&&commit({kind:'Guardian',node:selected.id,kaiku:$('guard-kaiku').value});
@@ -222,7 +228,7 @@ function renderGame(){
  const at=id=>G.nodes[id].location;
  map?.setGame({nodes:gameNodes.filter(n=>n.awakened||landmarks.some(l=>l.id===n.id)),
   links:Object.values(G.links).map(l=>[at(l.a),at(l.b)]),fields:Object.values(G.fields).map(f=>f.nodes.map(at)),
-  kaiku:signals.map(o=>({...o,answered:Boolean(G.encounters[o.id])}))});
+  kaiku:signals.map(o=>({...o,answered:Boolean(G.encounters[o.id])})),candidates:linkCandidates(G).map(id=>[at(selected.id),at(id)])});
  // Kaiku tab
  const comp=G.kaiku.find(k=>k.id===G.companion);
  $('companion').replaceChildren(comp?card(comp,true):Object.assign(document.createElement('p'),{className:'muted',textContent:'No companion yet. Answer a Kaiku signal on the map: your first bond becomes your companion.'}));
