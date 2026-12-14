@@ -1,28 +1,37 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#13272c"><title>Majakka · Restore the Light</title>
 <link rel="icon" href="../assets/mark.svg"><link id="map-css" rel="stylesheet" href="node_modules/maplibre-gl/dist/maplibre-gl.css"><script>if(location.hostname.endsWith(".github.io")||new URLSearchParams(location.search).get("deps")==="cdn")document.getElementById("map-css").href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css";</script><link rel="stylesheet" href="world.css"><link rel="stylesheet" href="game/game.css"></head>
-<body><header><div class="brand"><img src="../assets/mark.svg" alt="" width="34" height="34"><h1>Majakka</h1></div>
-<div class="hud"><button id="sound" class="icon" aria-label="Sound off" title="Sound">♪</button><div class="lvl" id="level-box"><small>LEVEL</small><strong id="level">1</strong><span class="xpbar"><i id="xp-fill"></i></span></div><div class="energy"><small>LUMEN</small><strong id="balance">—</strong></div></div></header>
-<main><section id="chart" aria-label="World map"><div class="map-bar"><label class="region"><span>Region</span><select id="region"><option value="tampere">Tampere</option><option value="nokia">Nokia</option><option value="ruovesi">Ruovesi</option></select></label><span id="map-status">Loading map…</span><button id="listen" aria-haspopup="dialog" disabled>Signals</button>
-</div><div id="map"></div><div id="toast" class="toast" role="status" aria-live="polite"></div></section>
-<section class="sheet"><nav class="tabs" role="tablist"><button role="tab" data-tab="world" aria-selected="true">World</button><button role="tab" data-tab="kaiku" aria-selected="false">Kaiku <span id="kaiku-count"></span></button><button role="tab" data-tab="talents" aria-selected="false">Talents <span id="talent-dot"></span></button><button role="tab" data-tab="journal" aria-selected="false">Journal</button></nav>
+<body><header>
+<button data-tab="talents" id="level-box" aria-label="Player and talents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0"/></svg><span>Lv <strong id="level">1</strong></span><span class="xpbar"><i id="xp-fill"></i></span><span id="talent-dot"></span></button>
+<button id="wallet" class="energy"><small>LUMEN</small><strong id="balance">—</strong></button>
+<button id="sound" class="icon" aria-label="Sound off" title="Sound">♪</button></header>
+<main><section id="chart" aria-label="World map"><div id="map"></div></section>
+<nav class="dock" aria-label="Majakka">
+<button data-tab="world"><img src="../assets/mark.svg" alt="" width="26" height="26">World</button>
+<button data-tab="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 18q0-1 2-1h13M9 3v8l3-2 3 2V3"/></svg>Missions<i id="quest"></i></button>
+<button id="listen" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>Signals<span id="signal-count"></span></button>
+<button data-tab="kaiku"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14q4-7 8 0c7 7-1 7-4 5-3 2-11 2-4-5ZM5 9a1.6 2 0 1 1-3 0 1.6 2 0 1 1 3 0M11 5a1.6 2 0 1 1-3 0 1.6 2 0 1 1 3 0M17 5a1.6 2 0 1 1-3 0 1.6 2 0 1 1 3 0M22 9a1.6 2 0 1 1-3 0 1.6 2 0 1 1 3 0"/></svg>Kaiku<span id="kaiku-count"></span></button>
+</nav>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<section class="sheet" hidden aria-labelledby="panel-title">
+<div class="panel-top"><h2 id="panel-title"></h2><button id="close" aria-label="Close panel">×</button></div>
 <div class="tab" data-panel="world">
-<aside id="mission" class="mission" aria-live="polite"><small><span id="mission-step"></span></small><b id="mission-title"></b><span id="mission-hint"></span><button id="focus-node" hidden></button></aside>
-<p id="signals" class="signals"></p>
-<article id="detail" hidden><button id="close" class="close" aria-label="Close record">×</button><span class="eyeline" id="family"></span><h3 id="name"></h3>
+
+
+<article id="detail" hidden><span class="eyeline" id="family"></span><h3 id="name"></h3>
 <div id="node-game" class="node-game" hidden><p id="node-state"></p><div class="actions"><button id="awaken">Awaken · 2 Lumen</button></div>
 <div id="link-box" class="stack" hidden><label>Weave a link · 2 Lumen<select id="link-target"></select></label><button id="link">Weave link</button><small id="link-why"></small></div>
 <div id="guard-box" class="stack" hidden><label>Guardian<select id="guard-kaiku"></select></label><button id="guard">Station Guardian</button></div></div>
-<p id="reach"></p><p id="source"></p><label id="classify">Field note · what does the source verify?<select id="evidence"><option value="">Choose evidence</option><option value="walkup">A mapped pedestrian approach</option><option value="remote">A place in this region only</option></select></label><div class="actions"><button id="study">Save field note</button><button id="visit">Record nearby survey</button></div><small id="note"></small><small id="note-report"></small></article>
+<p id="reach"></p><p id="source"></p><label id="classify">Field note · what does the source verify?<select id="evidence"><option value="">Choose evidence</option><option value="walkup">A mapped pedestrian approach</option><option value="remote">A place in this region only</option></select></label><div class="actions"><button id="study">Save field note</button><button id="visit">Record nearby survey</button></div><small id="note"></small><small id="note-report"></small></article><div class="map-bar"><label class="region"><span>Region</span><select id="region"><option value="tampere">Tampere</option><option value="nokia">Nokia</option><option value="ruovesi">Ruovesi</option></select></label><span id="map-status">Loading map…</span></div><p id="signals" class="signals"></p>
 <div class="line"><div><span class="eyeline">LOCAL PILOT</span><h2>Field survey</h2></div><button id="gps">Use GPS</button></div>
 <p id="fix">Location is off. Play remotely: every Node and Kaiku signal can be reached from here.</p><button id="locate" hidden>Show my position</button>
 
-<p id="catalog" role="status">Loading regional records…</p><div id="places"></div>
-<div class="line footer"><span id="journal">Field notes</span><button id="channel">Channel Lumen</button></div><p id="response" role="status"></p>
+<div class="line footer"><span id="journal">Field notes</span><button id="channel">Channel Lumen</button></div><p id="catalog" role="status">Loading regional records…</p><div id="places"></div>
+<p id="response" role="status"></p>
 <details><summary>Location, data and credits</summary><p>Location is used in the foreground. Movement and nearby surveys require a fresh fix. Your wallet, Kaiku, Nodes and notes are saved on this browser only. Online map tiles reveal the viewed area to the map provider.</p><p>Follow signs and local conditions. Stay on public paths. Landmarks and Kaiku signals can all be played remotely; they are not walking destinations.</p><p>Kaiku signals are the same for every player in the same place and 20-minute window. Links, fields and Guardians are personal in this local pilot; the shared world needs the future server.</p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · ODbL</a> · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.wikidata.org/wiki/Wikidata:Licensing">Wikidata · CC0</a></details></div>
 <div class="tab" data-panel="kaiku" hidden><span class="eyeline">COMPANION</span><div id="companion" class="companion"></div><span class="eyeline">COLLECTION</span><div id="collection" class="collection"></div><p id="essence" class="muted"></p></div>
-<div class="tab" data-panel="talents" hidden><div class="line"><div><span class="eyeline">TALENT WEB · CLASSLESS</span><h2 id="points">0 points</h2></div><button id="respec">Reset</button></div><div id="talents" class="talents"></div><p class="muted">One point per level. Reset is free during the pilot.</p></div>
-<div class="tab" data-panel="journal" hidden><span class="eyeline">MISSIONS</span><ol id="missions" class="missions"></ol><span class="eyeline">PROGRESS</span><p id="stats" class="muted"></p></div>
+<div class="tab" data-panel="talents" hidden><p id="player-xp"></p><div class="line"><div><span class="eyeline">TALENT WEB · CLASSLESS</span><h2 id="points">0 points</h2></div><button id="respec">Reset</button></div><div id="talents" class="talents"></div><p class="muted">One point per level. Reset is free during the pilot.</p></div>
+<div class="tab" data-panel="journal" hidden><aside id="mission" class="mission" aria-live="polite"><small><span id="mission-step"></span></small><b id="mission-title"></b><span id="mission-hint"></span><button id="focus-node" hidden></button></aside><span class="eyeline">MISSIONS</span><ol id="missions" class="missions"></ol><span class="eyeline">PROGRESS</span><p id="stats" class="muted"></p></div>
 </section></main>
 <dialog id="radar" aria-labelledby="radar-title">
  <div class="radar-head"><div><span class="eyeline">KAIKU</span><h2 id="radar-title">Signals in this area</h2></div>
@@ -35,7 +44,7 @@
 <div class="welcome-copy">
 <span class="eyeline">MAJAKKA &nbsp; / &nbsp; FIRST LIGHT</span>
 <h2 id="welcome">Wake the beacons</h2>
-<p>Choose a landmark and spend 2 Lumen to light your first beacon. Listen for Kaiku, then connect three beacons to form a field.</p>
+<p>Tap Missions or a landmark and spend 2 Lumen to light your first beacon. Listen for Kaiku, then connect three beacons to form a field.</p>
 <button id="begin" autofocus>Explore the map →</button>
 <small>Play from anywhere. GPS is optional.</small>
 </div></div></dialog>

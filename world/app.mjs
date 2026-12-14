@@ -10,6 +10,7 @@ import {play,soundOn,toggleSound} from './game/feedback.mjs';
 import {flatMap} from './flat.mjs';
 
 const $=id=>document.getElementById(id),load=catalogClient(),motion=motionSession();
+const sheet=document.querySelector('.sheet');
 let map,records=[],selected=null,fix=null,watch=null,session=0,release,canEarn=false;
 let profile=initial(),transaction,revision=0,landmarks=[],bounds=null,signals=[],shownWindow=-1;
 const centers={tampere:[23.761,61.499],nokia:[23.51,61.48],ruovesi:[23.89,62.02]};
@@ -20,6 +21,7 @@ function sync(){
  $('journal').textContent=profile.studies.length+' field notes · '+profile.visits.length+' nearby surveys';
  $('channel').disabled=!transaction;
  $('detail').hidden=!selected;
+ if(!sheet.hidden&&sheet.dataset.view==='world')$('panel-title').textContent=selected?'Location':'World';
  if(!selected)return;
  const awake=Boolean(profile.game.nodes[selected.id]);
  $('family').textContent=selected.type+' · '+(awake?'Awakened':'Dormant');
@@ -41,12 +43,12 @@ const landmark=selected.mode==='landmark';
 function pick(id){
  const node=records.find(n=>n.id===id);
  if(!node)return;
- document.querySelector('[data-tab="world"]').click();
+ openPanel('world');
  $('evidence').value='';
  selected=node;
  sync();
  $('close').focus({preventScroll:true});
- $('detail').scrollIntoView({block:'nearest'});
+ sheet.scrollTop=0;
 }
 function clearRecords(){
  records=[];selected=null;$('places').replaceChildren();map?.setNodes([]);sync();
@@ -78,7 +80,7 @@ async function viewport(b0){
  }catch(e){if(turn===revision){clearRecords();$('catalog').textContent='Regional records unavailable. Move the map or choose a region to retry.';}}
 }
 $('region').onchange=e=>map?.center(...centers[e.target.value]);
-$('close').onclick=()=>{selected=null;sync();};
+
 const messages={Channel:'Lumen channel collected.',Movement:'Walking Lumen credited.',NodeAction:'Observation saved to your journal.'};
 async function commit(action){
  if(!transaction){info('Journal unavailable on this browser.');return false;}
@@ -215,7 +217,7 @@ function showSignals(){
  }
  if(!available.length)list.textContent='No unanswered signals. Move the map or wait for the next wave.';
 }
-$('listen').onclick=()=>{showSignals();$('radar').showModal();};
+$('listen').onclick=()=>{closePanel();showSignals();$('radar').showModal();};
 async function onKaiku(id){
  const o=signals.find(k=>k.id===id);if(!o)return;
  const sp=SPECIES[o.species],near=isNear(o);
@@ -278,13 +280,15 @@ function renderGame(){
  const G=g(),lv=level(G),now=Date.now(),lo=xpForLevel(lv),hi=xpForLevel(lv+1);
  $('level').textContent=lv;$('xp-fill').style.width=Math.round(100*(G.xp-lo)/(hi-lo))+'%';
  $('level-box').title=`${G.xp} XP · next level at ${hi}`;
+ $('player-xp').textContent='Level '+lv+' · '+$('level-box').title;
+ $('quest').hidden=G.missions.length>=MISSIONS.length;
  showMission(G);
  const ch=charges(G,now),open=signals.filter(o=>!G.encounters[o.id]).length;
  $('listen').disabled=!open;
- $('listen').textContent='Signals · '+open;
+ $('signal-count').textContent=open||'';
  $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in area · remote listening ${ch.count}/${GAME.remoteCharges+G.talents.veilcraft}`+
   (ch.next?` · next in ${Math.max(1,Math.ceil((ch.next-now)/60000))} min`:'')+(bounds&&!signals.length?' · zoom in to hear signals':'');
- $('kaiku-count').textContent=G.kaiku.length?'('+G.kaiku.length+')':'';
+ $('kaiku-count').textContent=G.kaiku.length||'';
  const pts=talentPoints(G);$('talent-dot').textContent=pts>0?pts:'';
  // Map overlay
  const gameNodes=[...landmarks,...records.filter(r=>r.mode==='walkup'&&r.location)].filter((n,i,a)=>a.findIndex(x=>x.id===n.id)===i)
@@ -313,10 +317,39 @@ function renderGame(){
  $('stats').textContent=`${Object.keys(G.nodes).length} Nodes awakened · ${Object.keys(G.links).length} links · ${Object.keys(G.fields).length} fields · ${G.kaiku.length} Kaiku · ${G.xp} XP`;
 }
 $('respec').onclick=()=>commit({kind:'Respec'});
-for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{
- for(const x of document.querySelectorAll('[data-tab]'))x.setAttribute('aria-selected',String(x===b));
- for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==b.dataset.tab;
-};
+const controls=[...document.querySelectorAll('[data-tab]')];
+const titles={world:'World',journal:'Missions',kaiku:'Kaiku',talents:'Player · Talents'};
+function openPanel(key){
+ selected=null;
+ sheet.hidden=false;
+ sheet.dataset.view=key;
+ $('panel-title').textContent=titles[key];
+ for(const c of controls)c.setAttribute('aria-expanded',String(c.dataset.tab===key));
+ for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==key;
+ sync();
+ sheet.scrollTop=0;
+}
+function closePanel(){
+ if(sheet.hidden)return;
+ const trigger=controls.find(c=>c.dataset.tab===sheet.dataset.view);
+ sheet.hidden=true;
+ for(const c of controls)c.setAttribute('aria-expanded','false');
+ selected=null;
+ sync();
+ trigger?.focus({preventScroll:true});
+}
+for(const c of controls){
+ c.setAttribute('aria-expanded','false');
+ c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab?closePanel():openPanel(c.dataset.tab);
+}
+$('wallet').onclick=()=>{openPanel('world');$('channel').focus({preventScroll:true});};
+$('close').onclick=closePanel;
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!document.querySelector('dialog[open],.encounter'))closePanel();
+});
+$('map').addEventListener('pointerdown',e=>{
+ if(!e.target.closest('button,a,.maplibregl-ctrl'))closePanel();
+},true);
 $('sound').setAttribute('aria-pressed',String(soundOn()));
 $('sound').onclick=()=>{const on=toggleSound();$('sound').setAttribute('aria-pressed',String(on));$('sound').setAttribute('aria-label',on?'Sound on':'Sound off');};
 try{if(!localStorage.getItem('majakka-intro-v1'))$('intro').showModal();}catch{}

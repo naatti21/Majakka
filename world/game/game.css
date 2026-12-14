@@ -93,3 +93,37 @@ header{height:68px;padding-block:10px;background:#0c1d27}
 #radar-list>div{border-top:1px solid #31465c;font-size:14px}
 #radar-list strong{color:var(--tone)}
 #radar-list button{font-size:13px;border-color:#487e86;background:#153646}
+
+/* Map-first HUD. MapLibre owns gestures, only the opened panel scrolls. */
+html,body,main,#chart{margin:0;width:100%;height:100%;max-width:none;min-height:0;display:block;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;height:100dvh;--edge:max(12px,env(safe-area-inset-left));--top:max(12px,env(safe-area-inset-top));--bottom:max(28px,env(safe-area-inset-bottom));--glass:#0b1c2df5;--rim:#86bfc85c}
+#map{isolation:isolate}
+header,.dock,.sheet,.toast{position:fixed;z-index:5}
+header{left:var(--edge);right:max(12px,env(safe-area-inset-right));top:var(--top);max-width:none;background:none;border:0;height:auto;padding:0;gap:8px;pointer-events:none}
+header button,.dock,.sheet{background:var(--glass);border:1px solid var(--rim);box-shadow:0 6px 22px #0006;pointer-events:auto}
+header button{border-radius:26px;min-height:46px}
+header .energy{margin-left:auto;display:flex;gap:7px;padding:0 13px}
+header .energy strong{font-size:20px}
+header #sound{width:46px;font-size:21px}
+#level-box{display:grid;grid-template-columns:30px 44px;gap:2px 6px;align-items:center;padding:5px 13px 6px 7px;position:relative;font-size:14px}
+#level-box svg{grid-row:span 2;width:30px;color:var(--mint);background:#20424d;border-radius:50%;padding:4px}
+#level-box .xpbar{grid-column:2;width:100%}
+.dock{display:grid;grid-template-columns:repeat(4,1fr);bottom:var(--bottom);left:50%;transform:translateX(-50%);width:min(346px,94vw);padding:4px;border-radius:24px}
+.dock button,.dock #listen{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;height:58px;background:transparent;border:0;border-radius:19px;color:#d4ede9;font-size:13px;font-weight:550;padding:0}
+.dock svg{width:25px;height:26px;color:var(--mint)}
+.dock button[aria-expanded=true],header button[aria-expanded=true]{background:#24404c;color:var(--gold)}
+.dock span:not(:empty),#talent-dot:not(:empty),#quest:not([hidden]){position:absolute;right:5px;top:1px;background:var(--gold);color:#082031;border-radius:16px;font:700 11px/17px system-ui;min-width:17px;padding:0 3px;box-shadow:0 0 0 2px #112433}
+#talent-dot:not(:empty){top:-4px;right:-3px}
+#quest:not([hidden]){right:18%;top:5px;min-width:8px;height:8px}
+.sheet[hidden]{display:none}
+.sheet{bottom:calc(var(--bottom) + 76px);left:50%;transform:translateX(-50%);width:min(440px,96vw);height:auto;max-height:min(58dvh,calc(100dvh - var(--top) - var(--bottom) - 132px));padding:0 15px 16px;overflow:auto;overscroll-behavior:contain;border-radius:22px;gap:6px;display:block;overflow-wrap:anywhere}
+.panel-top{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#0c1e2e;z-index:2;padding:4px 0;margin-bottom:8px;border-bottom:1px solid var(--rim)}
+.panel-top h2{font-size:23px}
+#close{background:none;font-size:25px;line-height:1;border:0;width:44px}
+.sheet .map-bar{padding:0;flex-wrap:wrap}
+.sheet select,.sheet .tab,.sheet .stack,.sheet .line>*{min-width:0;max-width:100%}
+.sheet .tab{grid-template-columns:minmax(0,1fr)}
+.sheet .line{flex-wrap:wrap}
+.toast{z-index:9;bottom:auto;top:calc(var(--top) + 54px);width:max-content}
+@media(min-width:800px){.sheet{left:var(--edge);transform:none;bottom:var(--bottom);max-height:calc(100dvh - var(--top) - var(--bottom) - 62px);width:min(390px,calc(50vw - 200px))}}
+@media(max-height:500px){.sheet{bottom:8px;max-height:calc(100dvh - 16px);left:var(--edge);transform:none;width:min(380px,65vw);z-index:7}.dock{left:auto;right:12px;transform:none;width:24vw;grid-template-columns:1fr 1fr}}
