@@ -10,7 +10,9 @@ export const GAME=Object.freeze({
  linkCost:P.weave_lumen,                // 2 Lumen, existing Gate 1 candidate
  linkRangeKm:3,                         // local pilot range before Weaving talent
  weavingRangeKm:1,                      // +1 km per Weaving rank
- spawn:{cellLat:.002,cellLng:.004,windowMs:20*60000,chance:.45,maxCells:600},
+ spawn:{cellLat:.002,cellLng:.004,windowMs:20*60000,chance:.45,maxCells:600,
+  // Habitat: shore cells are livelier, open water only hosts winged/water Kaiku and rarely.
+  shoreChance:.62,openWaterChance:.08,shorePreference:.7,habitatSamples:12},
  nearMeters:80,                         // GPS proximity: free encounter, no charge
  remoteCharges:5,remoteRechargeMs:2*3600000,
  encounter:{rounds:3,needed:2},
