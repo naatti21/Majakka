@@ -188,9 +188,37 @@ function refreshSignals(){
  renderGame();
 }
 setInterval(()=>{if(windowOf(Date.now())!==shownWindow)refreshSignals();else renderGame();},15000);
+function isNear(o){
+ return Boolean(fix&&validFix(fix,Date.now())&&km(fix,o.location)*1000+fix.accuracy<=GAME.nearMeters);
+}
+function showSignals(){
+ const list=$('radar-list'),G=g();
+ const available=signals.filter(o=>!G.encounters[o.id]);
+ const left=charges(G,Date.now()).count;
+ $('radar-help').textContent=left+' remote charges left. Includes signals hidden behind other markers.';
+ list.replaceChildren();
+ for(const o of available){
+  const row=document.createElement('div'),label=document.createElement('strong'),button=document.createElement('button');
+  label.textContent=o.name+' · Lv '+o.level;
+  label.style.setProperty('--tone',o.color);
+  const free=isNear(o);
+  button.textContent=free?'Listen · Free':'Listen · 1 charge';
+  button.disabled=!transaction||(!free&&!left);
+  button.onclick=()=>{
+   if(Date.now()>=o.expiresAt){refreshSignals();showSignals();return;}
+   if(!signals.some(k=>k.id===o.id)||free!==isNear(o)){showSignals();return;}
+   $('radar').close();
+   onKaiku(o.id);
+  };
+  row.append(label,button);
+  list.append(row);
+ }
+ if(!available.length)list.textContent='No unanswered signals. Move the map or wait for the next wave.';
+}
+$('listen').onclick=()=>{showSignals();$('radar').showModal();};
 async function onKaiku(id){
  const o=signals.find(k=>k.id===id);if(!o)return;
- const sp=SPECIES[o.species],near=Boolean(fix&&validFix(fix,Date.now())&&km(fix,o.location)*1000+fix.accuracy<=GAME.nearMeters);
+ const sp=SPECIES[o.species],near=isNear(o);
  if(g().encounters[o.id]){toast('You already answered this '+sp.name+'. A new signal appears every 20 minutes.');return;}
  if(!near&&charges(g(),Date.now()).count<1){toast('No remote listening charges. Walk closer with GPS or wait for a recharge.');return;}
  if(!await commit({kind:'StartEncounter',id:o.id,near}))return;
@@ -252,7 +280,9 @@ function renderGame(){
  $('level-box').title=`${G.xp} XP · next level at ${hi}`;
  showMission(G);
  const ch=charges(G,now),open=signals.filter(o=>!G.encounters[o.id]).length;
- $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in view · remote listening ${ch.count}/${GAME.remoteCharges+G.talents.veilcraft}`+
+ $('listen').disabled=!open;
+ $('listen').textContent='Signals · '+open;
+ $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in area · remote listening ${ch.count}/${GAME.remoteCharges+G.talents.veilcraft}`+
   (ch.next?` · next in ${Math.max(1,Math.ceil((ch.next-now)/60000))} min`:'')+(bounds&&!signals.length?' · zoom in to hear signals':'');
  $('kaiku-count').textContent=G.kaiku.length?'('+G.kaiku.length+')':'';
  const pts=talentPoints(G);$('talent-dot').textContent=pts>0?pts:'';

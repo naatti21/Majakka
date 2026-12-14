@@ -79,3 +79,17 @@ header{height:68px;padding-block:10px;background:#0c1d27}
 
 #map .maplibregl-ctrl-attrib-button{min-height:0;padding:0;background-repeat:no-repeat}
 #map .maplibregl-ctrl-attrib{font-size:11px}
+
+/* Blue Hour */
+#listen{color:var(--mint);border:0;background:transparent;font-size:13px;font-weight:650;padding:0 4px;white-space:nowrap}
+.map-bar #map-status{text-align:center;line-height:1.15}
+#radar{color:#eef8ff;border:1px solid #42627c;border-radius:16px;background:#102237;width:min(400px,94vw);max-height:78dvh;padding:0 14px 14px}
+#radar::backdrop{background:#020e1cbf}
+.radar-head,#radar-list>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}
+.radar-head{position:sticky;top:0;background:#102237;border-bottom:1px solid #304963}
+.radar-head h2{font-size:22px}
+.radar-head button{font-size:22px;background:none;border:0}
+#radar-help{font-size:14px;color:#b8d2df;padding:12px 0}
+#radar-list>div{border-top:1px solid #31465c;font-size:14px}
+#radar-list strong{color:var(--tone)}
+#radar-list button{font-size:13px;border-color:#487e86;background:#153646}

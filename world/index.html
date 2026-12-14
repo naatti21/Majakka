@@ -3,7 +3,7 @@
 <link rel="icon" href="../assets/mark.svg"><link id="map-css" rel="stylesheet" href="node_modules/maplibre-gl/dist/maplibre-gl.css"><script>if(location.hostname.endsWith(".github.io")||new URLSearchParams(location.search).get("deps")==="cdn")document.getElementById("map-css").href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css";</script><link rel="stylesheet" href="world.css"><link rel="stylesheet" href="game/game.css"></head>
 <body><header><div class="brand"><img src="../assets/mark.svg" alt="" width="34" height="34"><h1>Majakka</h1></div>
 <div class="hud"><button id="sound" class="icon" aria-label="Sound off" title="Sound">♪</button><div class="lvl" id="level-box"><small>LEVEL</small><strong id="level">1</strong><span class="xpbar"><i id="xp-fill"></i></span></div><div class="energy"><small>LUMEN</small><strong id="balance">—</strong></div></div></header>
-<main><section id="chart" aria-label="World map"><div class="map-bar"><label class="region"><span>Region</span><select id="region"><option value="tampere">Tampere</option><option value="nokia">Nokia</option><option value="ruovesi">Ruovesi</option></select></label><span id="map-status">Loading map…</span>
+<main><section id="chart" aria-label="World map"><div class="map-bar"><label class="region"><span>Region</span><select id="region"><option value="tampere">Tampere</option><option value="nokia">Nokia</option><option value="ruovesi">Ruovesi</option></select></label><span id="map-status">Loading map…</span><button id="listen" aria-haspopup="dialog" disabled>Signals</button>
 </div><div id="map"></div><div id="toast" class="toast" role="status" aria-live="polite"></div></section>
 <section class="sheet"><nav class="tabs" role="tablist"><button role="tab" data-tab="world" aria-selected="true">World</button><button role="tab" data-tab="kaiku" aria-selected="false">Kaiku <span id="kaiku-count"></span></button><button role="tab" data-tab="talents" aria-selected="false">Talents <span id="talent-dot"></span></button><button role="tab" data-tab="journal" aria-selected="false">Journal</button></nav>
 <div class="tab" data-panel="world">
@@ -24,6 +24,11 @@
 <div class="tab" data-panel="talents" hidden><div class="line"><div><span class="eyeline">TALENT WEB · CLASSLESS</span><h2 id="points">0 points</h2></div><button id="respec">Reset</button></div><div id="talents" class="talents"></div><p class="muted">One point per level. Reset is free during the pilot.</p></div>
 <div class="tab" data-panel="journal" hidden><span class="eyeline">MISSIONS</span><ol id="missions" class="missions"></ol><span class="eyeline">PROGRESS</span><p id="stats" class="muted"></p></div>
 </section></main>
+<dialog id="radar" aria-labelledby="radar-title">
+ <div class="radar-head"><div><span class="eyeline">KAIKU</span><h2 id="radar-title">Signals in this area</h2></div>
+ <form method="dialog"><button autofocus aria-label="Close signals">×</button></form></div>
+ <p id="radar-help"></p><div id="radar-list"></div>
+</dialog>
 <dialog id="intro" aria-labelledby="welcome">
 <div class="first-light">
 <img src="game/assets/flintail/card-concept.webp" alt="Flintail, a Kaiku with glowing blue markings">
