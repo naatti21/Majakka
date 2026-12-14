@@ -116,7 +116,7 @@ try{
  await loop.locator('[data-tab=journal]').click();
  assert.match(await loop.locator('#stats').textContent(),/3 Nodes awakened · 3 links · 1 fields/);
  await loop.locator('[data-tab=talents]').click();await loop.locator('.talent button').first().click();
- await loop.reload();await loop.locator('.gnode').first().waitFor();await loop.waitForSelector('#map[data-ready="true"]');await loop.waitForTimeout(800);
+ await loop.reload();await loop.locator('.gnode').first().waitFor().catch(async e=>{throw Error(e.message+' · gnodes '+await loop.locator('.gnode').count()+' · status '+await loop.locator('#map-status').textContent()+' · ready '+await loop.locator('#map').getAttribute('data-ready')+' · errors '+JSON.stringify(loopErrors));});await loop.waitForSelector('#map[data-ready="true"]');await loop.waitForTimeout(800);
  assert(Number(await loop.locator('#level').textContent())>=3);
  await loop.screenshot({path:output+'/world-loop-412.png'});
  assert.deepEqual(loopErrors,[]);
