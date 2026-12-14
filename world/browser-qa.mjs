@@ -21,7 +21,10 @@ try{
   assert(await p.locator('.maplibregl-canvas').evaluate(c=>!!c.getContext('webgl2')));
   await p.waitForTimeout(500);
   assert.equal(await p.locator('#balance').textContent(),'8');
-  await pin.click();await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
+  await p.locator('[data-tab=journal]').click();
+  await pin.click();
+  assert.equal(await p.locator('[data-tab=world]').getAttribute('aria-selected'),'true');
+  await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
   if(width===390){
    const session=await ctx.newCDPSession(p);
    await session.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'denied',origin:new URL(base).origin,browserContextId:(await session.send('Target.getTargetInfo')).targetInfo.browserContextId});
@@ -77,11 +80,16 @@ try{
  assert.equal(await movement.locator('.avatar').count(),0);
  await movement.close();
  console.log('Simulated 90 m walk: one Lumen persisted, no restored position.');
- const page=await browser.newPage();await page.addInitScript(()=>{
+ const page=await browser.newPage({viewport:{width:360,height:740}});await page.addInitScript(()=>{
   const get=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(t,...args){return t.startsWith('webgl')?null:get.call(this,t,...args);};
  });
  await page.goto(base);await page.locator('#begin').click();await page.waitForSelector('canvas.flat');
+ await page.locator('#focus-node').click();
+ assert.equal(await page.locator('#balance').textContent(),'8');
+ assert(await page.locator('#awaken').isVisible());
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.locator('#close').click();
  await page.locator('#places button').first().click();assert(await page.locator('#detail').isVisible());
  console.log('WebGL unavailable: selectable 2D atlas passed.');
  const denied=await browser.newPage();
