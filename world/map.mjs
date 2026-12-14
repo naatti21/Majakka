@@ -1,3 +1,4 @@
+import {playerRange} from './game/player-range.mjs';
 import {palette,twilight,visibleSignals} from './game/blue-hour.mjs';
 const cdn=location.hostname.endsWith(".github.io")||new URLSearchParams(location.search).get("deps")==="cdn";
 const lib=await import(cdn?'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs':'./node_modules/maplibre-gl/dist/maplibre-gl.mjs');
@@ -17,7 +18,11 @@ const offline=()=>({version:8,'font-faces':{Inter:[{url:new URL(cdn?'https://unp
 export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
  const map=new lib.Map({container:host,style:offline(),center:[23.763,61.4995],zoom:14.3,pitch:42,maxPitch:65,canvasContextAttributes:{antialias:true}});
  if(new URLSearchParams(location.search).has('qa'))globalThis.majakkaMap=map; // browser QA camera control only
- let nodes=[],layer,marker,fix=null,online=false,usingLocal=true,disposed=false;
+ const range=playerRange(host);
+ const paintRange=()=>range.paint(p=>{const {x,y}=map.project(p);return [x,y];});
+ map.on('move',paintRange);
+ map.on('resize',paintRange);
+ let nodes=[],layer,online=false,usingLocal=true,disposed=false;
  let game={nodes:[],links:[],fields:[],kaiku:[],candidates:[]};
  const pins=new Map(),gpins=new Map(),kpins=new Map();
  const inView=p=>map.getBounds().contains([p.lng,p.lat]);
@@ -112,12 +117,7 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{}){
   }catch{local();}
  });
  const api={setNodes(list){nodes=list;syncGame();sync();},setGame(g){game=g;syncGame();sync();},center(x,y,z=14.3){map.jumpTo({center:[x,y],zoom:z});},
-  gps(p){
-   fix=p;
-   if(!fix){marker?.remove();marker=null;return;}
-   if(!marker){const el=document.createElement('div');el.className='avatar';el.setAttribute('aria-label','Your GPS position');marker=new lib.Marker({element:el});}
-   marker.setLngLat([fix.lng,fix.lat]).addTo(map);
-  },dispose(){disposed=true;for(const m of [...pins.values(),...gpins.values(),...kpins.values()])m.remove();marker?.remove();map.remove();}};
+  gps(p){range.set(p);paintRange();},dispose(){disposed=true;for(const m of [...pins.values(),...gpins.values(),...kpins.values()])m.remove();range.set(null);map.remove();}};
  return api;
 }
 

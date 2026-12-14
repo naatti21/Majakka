@@ -4,7 +4,7 @@
 <body><header>
 <button data-tab="talents" id="level-box" aria-label="Player and talents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0"/></svg><span>Lv <strong id="level">1</strong></span><span class="xpbar"><i id="xp-fill"></i></span><span id="talent-dot"></span></button>
 <button id="wallet" class="energy"><small>LUMEN</small><strong id="balance">—</strong></button>
-<button id="sound" class="icon" aria-label="Sound off" title="Sound">♪</button></header>
+<button id="sound" class="icon" aria-label="Sound off" title="Sound">♪</button><button id="gps-center" aria-label="Center on player" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/></svg></button></header>
 <main><section id="chart" aria-label="World map"><div id="map"></div></section>
 <nav class="dock" aria-label="Majakka">
 <button data-tab="world"><img src="../assets/mark.svg" alt="" width="26" height="26">World</button>
@@ -24,6 +24,8 @@
 <div id="guard-box" class="stack" hidden><label>Guardian<select id="guard-kaiku"></select></label><button id="guard">Station Guardian</button></div></div>
 <p id="reach"></p><p id="source"></p><label id="classify">Field note · what does the source verify?<select id="evidence"><option value="">Choose evidence</option><option value="walkup">A mapped pedestrian approach</option><option value="remote">A place in this region only</option></select></label><div class="actions"><button id="study">Save field note</button><button id="visit">Record nearby survey</button></div><small id="note"></small><small id="note-report"></small></article><div class="map-bar"><label class="region"><span>Region</span><select id="region"><option value="tampere">Tampere</option><option value="nokia">Nokia</option><option value="ruovesi">Ruovesi</option></select></label><span id="map-status">Loading map…</span></div><p id="signals" class="signals"></p>
 <div class="line"><div><span class="eyeline">LOCAL PILOT</span><h2>Field survey</h2></div><button id="gps">Use GPS</button></div>
+<p id="range-key"><span id="free-range"></span> · <span id="survey-range"></span></p>
+<p id="gps-notice">GPS centers the map once. Online tiles reveal the viewed area to the map provider. Ranges shrink with GPS uncertainty.</p>
 <p id="fix">Location is off. Play remotely: every Node and Kaiku signal can be reached from here.</p><button id="locate" hidden>Show my position</button>
 
 <div class="line footer"><span id="journal">Field notes</span><button id="channel">Channel Lumen</button></div><p id="catalog" role="status">Loading regional records…</p><div id="places"></div>

@@ -1,3 +1,4 @@
+import {radii} from './game/player-range.mjs';
 import {catalogClient} from './catalog.mjs';
 import {openPlayer,initial,motionSession,validFix,reach,logOf} from './player.mjs';
 import {GAME,TALENTS,MISSIONS,xpForLevel,levelOf} from './game/config.mjs';
@@ -105,7 +106,14 @@ $('study').onclick=()=>selected&&commit({kind:'NodeAction',node:selected,mode:'s
 $('visit').onclick=()=>selected&&commit({kind:'NodeAction',node:selected,mode:'visit',fix});
 $('channel').onclick=()=>commit({kind:'Channel'});
 
-function clearFix(){fix=null;map?.gps(null);$('locate').hidden=true;sync();}
+function updateRange(p){
+ const r=radii(p?.accuracy??0);
+ $('free-range').textContent='Free Kaiku '+Math.floor(r.kaiku)+' m';
+ $('survey-range').textContent='Survey '+Math.floor(r.survey)+' m';
+ $('gps-center').hidden=!p;
+}
+updateRange(null);
+function clearFix(){fix=null;updateRange(null);map?.gps(null);$('locate').hidden=true;sync();}
 function stop(message){
  session++;if(watch!==null)navigator.geolocation.clearWatch(watch);
  watch=null;release?.();release=null;canEarn=false;motion.clear();clearFix();
@@ -115,6 +123,7 @@ function start(){
  if(watch!==null){stop('Location is off.');return;}
  if(!navigator.geolocation||!isSecureContext){stop('GPS requires HTTPS or localhost and a supported browser.');return;}
  const token=++session;
+ let first=true;
  $('gps').textContent='Stop GPS';$('fix').textContent='Waiting for a location fix…';
  // Only one foreground tab may convert movement into wallet grants.
  navigator.locks?.request('majakka-s1-movement',{ifAvailable:true},lock=>{
@@ -126,7 +135,14 @@ function start(){
   const c=position.coords,p={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Math.floor(position.timestamp)};
   const sample=motion.sample(p,Date.now());
   if(!sample.accepted){clearFix();$('fix').textContent='Waiting for a fresh, accurate walking-speed fix.';return;}
-  fix=p;map?.gps(fix);$('locate').hidden=false;
+  fix=p;map?.gps(fix);updateRange(fix);$('locate').hidden=false;
+  if(first&&map){
+   first=false;
+   map.center(fix.lng,fix.lat,15.4);
+   if(!selected&&sheet.dataset.view==='world')closePanel();
+   const r=radii(fix.accuracy);
+   toast('GPS · Free Kaiku '+Math.floor(r.kaiku)+' m · Survey '+Math.floor(r.survey)+' m');
+  }
   $('fix').textContent='GPS active · ±'+Math.ceil(fix.accuracy)+' m'+(canEarn?' · walking Lumen enabled.':' · movement credit paused.');
   if(sample.gain&&canEarn)commit({kind:'Movement',time:p.time,gain:sample.gain});
   sync();
@@ -134,7 +150,12 @@ function start(){
   else{motion.clear();clearFix();$('fix').textContent='GPS unavailable. Waiting for a new fix.';}},
  {enableHighAccuracy:true,maximumAge:0,timeout:18000});
 }
-$('gps').onclick=start;$('locate').onclick=()=>{if(validFix(fix,Date.now()))map?.center(fix.lng,fix.lat);};
+$('gps').onclick=start;
+$('locate').onclick=$('gps-center').onclick=()=>{
+ if(!validFix(fix,Date.now()))return;
+ map?.center(fix.lng,fix.lat,15.4);
+ closePanel();
+};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&watch!==null)stop('GPS stopped in the background.');});
 window.addEventListener('pagehide',()=>stop('Location stopped.'));
 navigator.permissions?.query({name:'geolocation'}).then(p=>{p.onchange=()=>{if(p.state==='denied')stop('Location permission revoked.');};}).catch(()=>{});
@@ -360,3 +381,4 @@ sync();
 const args=[$('map'),viewport,pick,text=>{$('map-status').textContent=text;},onKaiku];
 try{map=(await import('./map.mjs')).createMap(...args);}
 catch{map=flatMap(...args);}
+if(validFix(fix,Date.now())){map.gps(fix);map.center(fix.lng,fix.lat,15.4);}
