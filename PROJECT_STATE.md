@@ -11,7 +11,7 @@ GPS / real-map game ("The Living World"): the player walks real places, finds No
 - The current game is `world/` (GPS World): `app.mjs`, `map.mjs`, `player.mjs`, `beacons.mjs`, `catalog.mjs`, and `world/game/` (`world3d.mjs`, `creatures.mjs`, `species.mjs`, `ecology.mjs`, `encounter.mjs`, `terrain.mjs`, `water-mask.mjs`, `progress.mjs`, `config.mjs`, `landmarks.json`).
 - Root `*.js`/`*.css` files (atlas, lumen, living, rift, live-field…) and the many `*-visual-smoke.yml` workflows are earlier prototypes (v0.4–v0.11).
 - `backend/worker.mjs`: small shared-Kaiku API worker.
-- Tests: `node --test tests/*.test.mjs`, `node --check backend/worker.mjs`. Browser QA: serve the repo root with `python3 -m http.server`, then `node world/browser-qa.mjs` with `CHROMIUM_PATH`.
+- Tests: `node --test tests/*.test.mjs`, `node --check backend/worker.mjs`. Browser QA: serve the repo root with `python3 -m http.server 4187` (the port `world/browser-qa.mjs` and `gps-world.yml` expect, or set `WORLD_URL`), then `node world/browser-qa.mjs` with `CHROMIUM_PATH`.
 
 ## Done on main
 
