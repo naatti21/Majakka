@@ -10,6 +10,7 @@ import {play,soundOn,toggleSound} from './game/feedback.mjs';
 import {flatMap} from './flat.mjs';
 
 const $=id=>document.getElementById(id),load=catalogClient(),motion=motionSession();
+const sheet=document.querySelector('.sheet');
 let map,records=[],selected=null,fix=null,watch=null,session=0,release,canEarn=false;
 let profile=initial(),transaction,revision=0,landmarks=[],bounds=null,signals=[],shownWindow=-1;
 const centers={tampere:[23.761,61.499],nokia:[23.51,61.48],ruovesi:[23.89,62.02]};
@@ -20,6 +21,7 @@ function sync(){
  $('journal').textContent=profile.studies.length+' field notes · '+profile.visits.length+' nearby surveys';
  $('channel').disabled=!transaction;
  $('detail').hidden=!selected;
+ if(!sheet.hidden&&sheet.dataset.view==='world')$('panel-title').textContent=selected?'Location':'World';
  if(!selected)return;
  const awake=Boolean(profile.game.nodes[selected.id]);
  $('family').textContent=selected.type+' · '+(awake?'Awakened':'Dormant');
@@ -38,7 +40,16 @@ const landmark=selected.mode==='landmark';
  $('visit').hidden=selected.mode!=='walkup';$('visit').disabled=!transaction||!nearby||profile.visits.includes(selected.id);
  $('note').textContent=profile.studies.includes(selected.id)?'Field note saved · '+selected.type+' identified.':'';
 }
-function pick(id){$('evidence').value='';selected=records.find(n=>n.id===id)??null;sync();if(selected)$('detail').scrollIntoView({block:'nearest'});}
+function pick(id){
+ const node=records.find(n=>n.id===id);
+ if(!node)return;
+ openPanel('world');
+ $('evidence').value='';
+ selected=node;
+ sync();
+ $('close').focus({preventScroll:true});
+ sheet.scrollTop=0;
+}
 function clearRecords(){
  records=[];selected=null;$('places').replaceChildren();map?.setNodes([]);sync();
 }
@@ -69,7 +80,7 @@ async function viewport(b0){
  }catch(e){if(turn===revision){clearRecords();$('catalog').textContent='Regional records unavailable. Move the map or choose a region to retry.';}}
 }
 $('region').onchange=e=>map?.center(...centers[e.target.value]);
-$('close').onclick=()=>{selected=null;sync();};
+
 const messages={Channel:'Lumen channel collected.',Movement:'Walking Lumen credited.',NodeAction:'Observation saved to your journal.'};
 async function commit(action){
  if(!transaction){info('Journal unavailable on this browser.');return false;}
@@ -179,9 +190,37 @@ function refreshSignals(){
  renderGame();
 }
 setInterval(()=>{if(windowOf(Date.now())!==shownWindow)refreshSignals();else renderGame();},15000);
+function isNear(o){
+ return Boolean(fix&&validFix(fix,Date.now())&&km(fix,o.location)*1000+fix.accuracy<=GAME.nearMeters);
+}
+function showSignals(){
+ const list=$('radar-list'),G=g();
+ const available=signals.filter(o=>!G.encounters[o.id]);
+ const left=charges(G,Date.now()).count;
+ $('radar-help').textContent=left+' remote charges left. Includes signals hidden behind other markers.';
+ list.replaceChildren();
+ for(const o of available){
+  const row=document.createElement('div'),label=document.createElement('strong'),button=document.createElement('button');
+  label.textContent=o.name+' · Lv '+o.level;
+  label.style.setProperty('--tone',o.color);
+  const free=isNear(o);
+  button.textContent=free?'Listen · Free':'Listen · 1 charge';
+  button.disabled=!transaction||(!free&&!left);
+  button.onclick=()=>{
+   if(Date.now()>=o.expiresAt){refreshSignals();showSignals();return;}
+   if(!signals.some(k=>k.id===o.id)||free!==isNear(o)){showSignals();return;}
+   $('radar').close();
+   onKaiku(o.id);
+  };
+  row.append(label,button);
+  list.append(row);
+ }
+ if(!available.length)list.textContent='No unanswered signals. Move the map or wait for the next wave.';
+}
+$('listen').onclick=()=>{closePanel();showSignals();$('radar').showModal();};
 async function onKaiku(id){
  const o=signals.find(k=>k.id===id);if(!o)return;
- const sp=SPECIES[o.species],near=Boolean(fix&&validFix(fix,Date.now())&&km(fix,o.location)*1000+fix.accuracy<=GAME.nearMeters);
+ const sp=SPECIES[o.species],near=isNear(o);
  if(g().encounters[o.id]){toast('You already answered this '+sp.name+'. A new signal appears every 20 minutes.');return;}
  if(!near&&charges(g(),Date.now()).count<1){toast('No remote listening charges. Walk closer with GPS or wait for a recharge.');return;}
  if(!await commit({kind:'StartEncounter',id:o.id,near}))return;
@@ -211,16 +250,45 @@ function card(k,companion){
  }else if(k.form===1){const row=document.createElement('div');row.className='actions';const x=document.createElement('button');x.textContent='Evolve';x.disabled=kaikuLevel(k)<GAME.evolveLevel||(g().essence[k.species]??0)<GAME.evolveEssence;x.onclick=()=>commit({kind:'Evolve',id:k.id});row.append(x);body.append(row);}
  el.append(pic,body);return el;
 }
+// Suggest a real, playable record near the camera, never the player's GPS fix.
+function showMission(G){
+ const next=MISSIONS.find(m=>!G.missions.includes(m.id));
+ $('mission').hidden=!next;
+ if(!next)return;
+ $('mission-step').textContent='MISSION  ·  '+G.missions.length+' / '+MISSIONS.length+' COMPLETE';
+ $('mission-title').textContent=next.title;
+ $('mission-hint').textContent=next.hint;
+ const button=$('focus-node');
+ button.hidden=true;
+ if(next.id!=='awaken'||!bounds)return;
+ const [west,south,east,north]=bounds;
+ const center={lng:(west+east)/2,lat:(south+north)/2};
+ const target=records.filter(n=>n.location&&['landmark','walkup'].includes(n.mode)
+   &&n.location.lng>=west&&n.location.lng<=east&&n.location.lat>=south&&n.location.lat<=north)
+   .sort((a,b)=>Number(b.mode==='landmark')-Number(a.mode==='landmark')
+     ||km(center,a.location)-km(center,b.location))[0];
+ if(!target){
+  $('mission-hint').textContent='Move the map or choose another region to find a Node.';
+  return;
+ }
+ if(selected&&['landmark','walkup'].includes(selected.mode))return;
+ button.hidden=false;
+ button.textContent='Inspect '+target.name+' →';
+ button.onclick=()=>pick(target.id);
+}
 function renderGame(){
  const G=g(),lv=level(G),now=Date.now(),lo=xpForLevel(lv),hi=xpForLevel(lv+1);
  $('level').textContent=lv;$('xp-fill').style.width=Math.round(100*(G.xp-lo)/(hi-lo))+'%';
  $('level-box').title=`${G.xp} XP · next level at ${hi}`;
- const next=MISSIONS.find(m=>!G.missions.includes(m.id));
- $('mission').hidden=!next;if(next){$('mission-title').textContent=next.title;$('mission-hint').textContent=next.hint;}
+ $('player-xp').textContent='Level '+lv+' · '+$('level-box').title;
+ $('quest').hidden=G.missions.length>=MISSIONS.length;
+ showMission(G);
  const ch=charges(G,now),open=signals.filter(o=>!G.encounters[o.id]).length;
- $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in view · remote listening ${ch.count}/${GAME.remoteCharges+G.talents.veilcraft}`+
+ $('listen').disabled=!open;
+ $('signal-count').textContent=open||'';
+ $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in area · remote listening ${ch.count}/${GAME.remoteCharges+G.talents.veilcraft}`+
   (ch.next?` · next in ${Math.max(1,Math.ceil((ch.next-now)/60000))} min`:'')+(bounds&&!signals.length?' · zoom in to hear signals':'');
- $('kaiku-count').textContent=G.kaiku.length?'('+G.kaiku.length+')':'';
+ $('kaiku-count').textContent=G.kaiku.length||'';
  const pts=talentPoints(G);$('talent-dot').textContent=pts>0?pts:'';
  // Map overlay
  const gameNodes=[...landmarks,...records.filter(r=>r.mode==='walkup'&&r.location)].filter((n,i,a)=>a.findIndex(x=>x.id===n.id)===i)
@@ -249,14 +317,43 @@ function renderGame(){
  $('stats').textContent=`${Object.keys(G.nodes).length} Nodes awakened · ${Object.keys(G.links).length} links · ${Object.keys(G.fields).length} fields · ${G.kaiku.length} Kaiku · ${G.xp} XP`;
 }
 $('respec').onclick=()=>commit({kind:'Respec'});
-for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{
- for(const x of document.querySelectorAll('[data-tab]'))x.setAttribute('aria-selected',String(x===b));
- for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==b.dataset.tab;
-};
+const controls=[...document.querySelectorAll('[data-tab]')];
+const titles={world:'World',journal:'Missions',kaiku:'Kaiku',talents:'Player · Talents'};
+function openPanel(key){
+ selected=null;
+ sheet.hidden=false;
+ sheet.dataset.view=key;
+ $('panel-title').textContent=titles[key];
+ for(const c of controls)c.setAttribute('aria-expanded',String(c.dataset.tab===key));
+ for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==key;
+ sync();
+ sheet.scrollTop=0;
+}
+function closePanel(){
+ if(sheet.hidden)return;
+ const trigger=controls.find(c=>c.dataset.tab===sheet.dataset.view);
+ sheet.hidden=true;
+ for(const c of controls)c.setAttribute('aria-expanded','false');
+ selected=null;
+ sync();
+ trigger?.focus({preventScroll:true});
+}
+for(const c of controls){
+ c.setAttribute('aria-expanded','false');
+ c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab?closePanel():openPanel(c.dataset.tab);
+}
+$('wallet').onclick=()=>{openPanel('world');$('channel').focus({preventScroll:true});};
+$('close').onclick=closePanel;
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!document.querySelector('dialog[open],.encounter'))closePanel();
+});
+$('map').addEventListener('pointerdown',e=>{
+ if(!e.target.closest('button,a,.maplibregl-ctrl'))closePanel();
+},true);
 $('sound').setAttribute('aria-pressed',String(soundOn()));
 $('sound').onclick=()=>{const on=toggleSound();$('sound').setAttribute('aria-pressed',String(on));$('sound').setAttribute('aria-label',on?'Sound on':'Sound off');};
-try{if(!localStorage.getItem('majakka-intro-v1'))$('intro').hidden=false;}catch{}
-$('begin').onclick=()=>{$('intro').hidden=true;try{localStorage.setItem('majakka-intro-v1','seen');}catch{}};
+try{if(!localStorage.getItem('majakka-intro-v1'))$('intro').showModal();}catch{}
+$('begin').onclick=()=>{$('intro').close();try{localStorage.setItem('majakka-intro-v1','seen');}catch{}};
 try{landmarks=(await (await fetch('./game/landmarks.json')).json()).records.filter(n=>n.id&&n.name&&Number.isFinite(n.location?.lat)&&Number.isFinite(n.location?.lng));}
 catch{info('Landmark Nodes unavailable. Catalog records still work.');}
 sync();
