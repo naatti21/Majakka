@@ -79,3 +79,17 @@ test('obsolete viewport results cannot replace a later region',async()=>{
  assert.equal((await load(regions[1].bounds)).areas[0].id,'b');
  resume();await assert.rejects(first);
 });
+
+import {radii,circle} from '../world/game/player-range.mjs';
+import {distanceKm} from '../game-rules/geo.mjs';
+test('GPS rings match both local actions after accuracy and stay metric at different latitudes',()=>{
+ assert.deepEqual(radii(0),{kaiku:80,survey:150});
+ assert.deepEqual(radii(4),{kaiku:76,survey:146});
+ for(const lat of [0,61.5,73]){
+  for(const meters of Object.values(radii(4))){
+   for(const [longitude,latitude] of circle({lat,lng:23},meters)){
+    assert(Math.abs(distanceKm({latitude:lat,longitude:23},{latitude,longitude})*1000-meters)<0.001);
+   }
+  }
+ }
+});
