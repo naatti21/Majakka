@@ -1,12 +1,22 @@
 // Majakka 3D world layer: lighthouse Nodes, light links between their lanterns,
 // Resonance fields spanning three lanterns, and instanced Kaiku creatures.
-// One MapLibre custom layer and one Three.js scene. Models keep a readable screen
-// size at every zoom, like map pins, but stand in the real map perspective.
+// One MapLibre custom layer and one Three.js scene. Models shrink with the camera
+// at overview zooms. The separate map tap targets keep their original size.
 // Nothing here moves an object away from its map anchor: animation only rotates
 // or scales parts in place.
 import {buildCreature,CREATURE_IDS} from './creatures.mjs';
 
 const TOWER_PX=96,KAIKU_PX=46,MAX_KAIKU=48,EARTH=40075016.686;
+
+// Overview (14) to close-up (17.5). Keep the same proportions for
+// creatures, their halos and shadows, and for towers and lantern anchors.
+export function modelScales(zoom,latitude){
+ const mpp=EARTH*Math.cos(latitude*Math.PI/180)/(512*2**zoom);
+ const t=Math.max(0,Math.min(1,(zoom-14)/3.5));
+ const towerScale=Math.min(14,TOWER_PX*(.62+.28*t)*mpp/48);
+ const kScale=Math.min(400,KAIKU_PX*(.54+.36*t)*mpp);
+ return {mpp,towerScale,kScale};
+}
 
 export function worldLayer(THREE,glMap,buildBeacon){
  const scene=new THREE.Scene(),camera=new THREE.Camera(),projection=new THREE.Matrix4();
@@ -123,9 +133,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
  }
 
  function frame(tm){
-  const zoom=map.getZoom(),lat=map.getCenter().lat;
-  const mpp=EARTH*Math.cos(lat*Math.PI/180)/(512*2**zoom);
-  const towerScale=Math.min(14,Math.max(.32,TOWER_PX*mpp/48)),kScale=Math.min(400,Math.max(.9,KAIKU_PX*mpp));
+  const {mpp,towerScale,kScale}=modelScales(map.getZoom(),map.getCenter().lat);
   time.value=tm;
   for(const o of towers.values()){o.group.scale.setScalar(towerScale);if(o.beams)o.beams.rotation.y=reduced?o.phase:tm*.55+o.phase;}
   // Light links: a bright core with flowing pulses inside a soft glow sleeve.
