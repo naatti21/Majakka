@@ -193,7 +193,10 @@ try{
   return r.abort();});
  await field.goto(base+(base.includes('?')?'&':'?')+'qa');await field.locator('#begin').click();
  await field.locator('.gnode',{hasText:'Test Lookout'}).first().waitFor();
- await field.locator('[data-tab=world]').click();await field.locator('#gps').click();await field.locator('#here').waitFor();
+ // The browser stamps a simulated fix when it is set, and the game drops fixes older than 20 s.
+ // Renew it right before each step that needs one, so a slow runner still stands on a fresh fix.
+ const stand=p=>outdoors.setGeolocation({latitude:p.latitude,longitude:p.longitude,accuracy:4});
+ await field.locator('[data-tab=world]').click();await stand(start);await field.locator('#gps').click();await field.locator('#here').waitFor();
  assert.match(await field.locator('#here').innerText(),/Nearest beacon · \d+ m/);
  await field.locator('#here').click();assert.match(await field.locator('#awaken').innerText(),/from afar|Walk here/);
  const museum=await field.evaluate(async()=>{
@@ -201,13 +204,13 @@ try{
   const c=majakkaMap.getCenter(),[[x,y]]=tilesFor([c.lng,c.lat,c.lng,c.lat]),buf=await(await fetch(`https://tiles.openfreemap.org/planet/qa/14/${x}/${y}.pbf`)).arrayBuffer();
   return generateBeacons(x,y,readTile(new Uint8Array(buf),LAYERS),weekOf(Date.now())).find(b=>b.name==='Test Museum');});
  await field.locator('#close').click();await field.locator('[data-tab=world]').click();await field.locator('#gps').click();
- await outdoors.setGeolocation({latitude:museum.location.lat,longitude:museum.location.lng,accuracy:4});
+ const beside={latitude:museum.location.lat,longitude:museum.location.lng};await stand(beside);
  await field.locator('#gps').click();await field.locator('#here.ready',{hasText:museum.name}).waitFor();
  await field.locator('#here').click();assert.match(await field.locator('#awaken').innerText(),/free/);
  await field.screenshot({path:output+'/on-site-360.png'});
- await field.locator('#awaken').click();await field.waitForFunction(()=>document.querySelector('#family').textContent.includes('Awakened'));
+ await stand(beside);await field.locator('#awaken').click();await field.waitForFunction(()=>document.querySelector('#family').textContent.includes('Awakened'));
  assert.equal(await field.locator('#balance').textContent(),'8','lighting on the spot costs nothing');
- await field.locator('#tend').click();await field.waitForFunction(()=>document.querySelector('#balance').textContent==='9');
+ await stand(beside);await field.locator('#tend').click();await field.waitForFunction(()=>document.querySelector('#balance').textContent==='9');
  const stored=await field.evaluate(()=>new Promise(res=>{const q=indexedDB.open('majakka.gps-world.pilot',1);q.onsuccess=()=>{const g=q.result.transaction('player').objectStore('player').get('local');g.onsuccess=()=>res(JSON.stringify(g.result));};}));
  assert(!/accuracy|speed|"fix"/.test(stored),'no position in the saved record');
  assert(asked.every(u=>!/61\.\d{3}|23\.\d{3}/.test(u)),'no coordinates in any request');
