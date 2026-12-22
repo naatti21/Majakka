@@ -47,6 +47,8 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
    if(!m){const b=document.createElement('button');b.className='gnode';b.onclick=()=>onPick(n.id);
     b.innerHTML='<i></i><span></span>';b.querySelector('span').textContent=n.name;
     m=new lib.Marker({element:b,anchor:'bottom',offset:layer?[0,20]:[0,0]}).setLngLat([n.location.lng,n.location.lat]).addTo(map);gpins.set(n.id,m);}
+   // The engine may move a known landmark to a safe path after its marker exists.
+   else m.setLngLat([n.location.lng,n.location.lat]);
    m.getElement().classList.toggle('awake',n.awakened);m.getElement().dataset.grade=n.grade??'';m.getElement().classList.toggle('bright',Boolean(n.bright));m.getElement().classList.toggle('guarded',Boolean(n.guarded));
   }
   const far=map.getZoom()<15,named=readableNames(shown.filter(n=>!far||n.awakened||!['place','wayside'].includes(n.grade)),l=>map.project([l.lng,l.lat]));

@@ -452,9 +452,10 @@ function renderGame(){
  const pts=talentPoints(G);$('talent-dot').textContent=pts>0?pts:'';
  // Map overlay
  const shadowed=new Set(records.filter(r=>r.mode==='field').map(r=>r.id));
+ // A lit beacon is drawn where it is tended: at the engine's safe spot when that is in view.
+ const at=id=>field.find(b=>b.id===id&&shadowed.has(id))?.location??G.nodes[id]?.location;
  const gameNodes=[...landmarks.filter(l=>!shadowed.has(l.id)),...records.filter(r=>['walkup','field'].includes(r.mode)&&r.location),...Object.entries(G.nodes).map(([id,n])=>({id,...n}))].filter((n,i,a)=>a.findIndex(x=>x.id===n.id)===i)
-  .map(n=>({id:n.id,name:n.name,type:n.type,location:G.nodes[n.id]?.location??n.location,grade:n.grade,bright:n.mode==='field'&&isBright(n.id,now),awakened:Boolean(G.nodes[n.id]),guarded:Boolean(G.guardians[n.id]),level:G.nodes[n.id]?.level??1}));
- const at=id=>G.nodes[id].location;
+  .map(n=>({id:n.id,name:n.name,type:n.type,location:at(n.id)??n.location,grade:n.grade,bright:n.mode==='field'&&isBright(n.id,now),awakened:Boolean(G.nodes[n.id]),guarded:Boolean(G.guardians[n.id]),level:G.nodes[n.id]?.level??1}));
  map?.setGame({nodes:gameNodes.filter(n=>n.awakened||n.grade||landmarks.some(l=>l.id===n.id)),
   links:Object.values(G.links).map(l=>[at(l.a),at(l.b)]),fields:Object.values(G.fields).map(f=>f.nodes.map(at)),
   kaiku:signals.map(o=>({...o,answered:Boolean(G.encounters[o.id])})),rifts:rifts.map(r=>({...r,won:Boolean(G.rifts[r.id]?.won)})),candidates:linkCandidates(G).map(id=>[at(selected.id),at(id)])});

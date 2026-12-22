@@ -215,6 +215,16 @@ try{
  assert(!/accuracy|speed|"fix"/.test(stored),'no position in the saved record');
  assert(asked.every(u=>!/61\.\d{3}|23\.\d{3}/.test(u)),'no coordinates in any request');
  assert(await field.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // Follow round: progress needs a finger that is really down.
+ const touch=await field.evaluate(async()=>{
+  const {openEncounter}=await import(new URL('game/encounter.mjs',location.href)),{SPECIES}=await import(new URL('game/species.mjs',location.href));
+  const over=openEncounter({host:document.body,species:{...SPECIES.VEILMOTH,rounds:['trace','trace','trace']},arc:70,seed:7,level:1,quality:3});
+  const box=document.querySelector('.encounter'),canvas=box.querySelector('.enc-stage>canvas'),until=v=>new Promise(r=>(function f(){box.dataset.touch===v?r():requestAnimationFrame(f);})());
+  await until('false');const fire=(t,buttons)=>canvas.dispatchEvent(new PointerEvent(t,{pointerId:5,buttons,clientX:180,clientY:300,bubbles:true}));
+  const seen=[];fire('pointerdown',1);await until('true');seen.push('down');fire('pointerup',0);await until('false');seen.push('up');
+  fire('pointermove',0);await new Promise(r=>setTimeout(r,200));seen.push(box.dataset.touch);fire('pointerdown',1);await until('true');fire('pointercancel',0);await until('false');seen.push('cancel');
+  box.querySelector('.enc-leave').click();await over;return seen;});
+ assert.deepEqual(touch,['down','up','false','cancel']);
  assert.deepEqual(fieldErrors,[]);await outdoors.close();
  console.log('Beacon engine: walked to a generated beacon, lit it free, tended it; no position stored or sent.');
  // World 1.1 rift: play a duel to its end, whatever the result.

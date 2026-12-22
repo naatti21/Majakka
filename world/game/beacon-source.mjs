@@ -37,7 +37,7 @@ export function beaconSource(fetcher=(...a)=>fetch(...a)){
   const want=tilesFor(bounds),out=[];let partial=false;
   // One tile at a time: the phone stays responsive and the provider sees few parallel requests.
   for(const [x,y] of want){
-   const k=x+':'+y;
+   const k=w+':'+x+':'+y;   // a request that crosses the week change must not fill the new week
    if(!cache.has(k)){
     if(!pending.has(k))pending.set(k,tile(x,y,w).finally(()=>pending.delete(k)));
     try{cache.set(k,await pending.get(k));if(cache.size>KEEP)cache.delete(cache.keys().next().value);}catch{partial=true;continue;}

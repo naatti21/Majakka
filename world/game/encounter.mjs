@@ -95,14 +95,15 @@ export function openEncounter({host,species,arc,ease=1,seed,level,quality,sky}){
     tap.hidden=true;canvas.classList.add('grab');canvas.tabIndex=0;canvas.setAttribute('aria-label','Follow the glimmer with a finger, pointer or arrow keys');canvas.focus({preventScroll:true});
     const move=e=>{const r=canvas.getBoundingClientRect();p=[(e.clientX-r.left)/r.width*320,(e.clientY-r.top)/r.height*320];};
     canvas.onpointerdown=e=>{down=true;try{canvas.setPointerCapture(e.pointerId);}catch{}move(e);};
-    canvas.onpointermove=e=>{if(e.buttons||down){down=true;move(e);}};   // a finger may stay down between roundscanvas.onpointerup=canvas.onpointercancel=()=>{down=false;};
+    canvas.onpointermove=e=>{if(e.buttons||down){down=true;move(e);}};   // a finger may stay down between rounds
+    canvas.onpointerup=canvas.onpointercancel=()=>{down=false;};
     canvas.onkeydown=e=>{if(e.key.startsWith('Arrow')){keys.add(e.key);down=true;e.preventDefault();}};canvas.onkeyup=e=>{keys.delete(e.key);};
     return dt=>{
      const g=glimmer(seed,round,t,species.agility*.95);
      if(!over&&(down||t>0))t+=dt;                                  // the glimmer waits for the first touch
      if(keys.size){const v=260*dt;p[0]+=v*((keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0));p[1]+=v*((keys.has('ArrowDown')?1:0)-(keys.has('ArrowUp')?1:0));}
      const near=down&&Math.hypot(p[0]-g[0],p[1]-g[1])<radius;if(near&&!over)held+=dt;
-     box.dataset.target=g.map(v=>v.toFixed(1)).join();
+     box.dataset.touch=String(down);box.dataset.target=g.map(v=>v.toFixed(1)).join();
      stage?.set({yaw:(g[0]-160)/110});
      ring(150,6,'#ffffff14');glowArc(150,6,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,held/(total*need)));
      if(down){const l=ctx.createRadialGradient(p[0],p[1],0,p[0],p[1],radius*1.25);l.addColorStop(0,near?'#fff3c9aa':'#fff3c955');l.addColorStop(1,'#fff3c900');ctx.fillStyle=l;ctx.beginPath();ctx.arc(p[0],p[1],radius*1.25,0,7);ctx.fill();}

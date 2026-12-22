@@ -5,7 +5,7 @@ import {generateBeacons,RULES,weekOf,isBright,tilesFor,tileOf,osmRef} from '../w
 import {readTile} from '../world/game/mvt.mjs';
 import {beaconSource} from '../world/game/beacon-source.mjs';
 import {initial,reduce,besides} from '../world/player.mjs';
-import {layer,len,num,str,zz,pack} from './fixtures/mvt.mjs';
+import {simpleLayer,layer,len,num,str,zz,pack} from './fixtures/mvt.mjs';
 import {GAME} from '../world/game/config.mjs';
 
 const [X,Y]=tileOf(61.4985,23.7634),n=2**14,lat=Math.atan(Math.sinh(Math.PI*(1-2*(Y+.5)/n))),SIZE=40075016.686*Math.cos(lat)/n,U=4096/SIZE;
@@ -116,6 +116,18 @@ test('vector tile reader: ids, properties, negative steps, closed rings and dama
  assert.deepEqual(Object.keys(t),['poi']);
  assert.deepEqual(t.poi.features[0],{id:98765432101,type:3,props:{class:'castle',rank:7},parts:[[[10,20],[15,20],[15,25],[10,25],[10,20]]]});
  assert.throws(()=>readTile(buf.subarray(0,buf.length-6),['poi']),/Truncated/);
+});
+
+test('a tile request that crosses the week change never fills the new week',async()=>{
+ const release=[];const grid=simpleLayer('transportation',Array.from({length:12},(_,i)=>({id:i*10+2,type:2,props:{class:'path',subclass:'footway'},points:[[100,200+i*330],[4000,200+i*330]]})));
+ const load=beaconSource(async url=>url.endsWith('/planet')?{ok:true,json:async()=>({tiles:['https://tiles.openfreemap.org/planet/v1/{z}/{x}/{y}.pbf']})}
+  :new Promise(res=>release.push(()=>res({ok:true,status:200,arrayBuffer:async()=>new Uint8Array(grid).buffer}))));
+ const spot=[23.7634,61.4985,23.7634,61.4985],monday=Date.UTC(2026,11,28),tick=()=>new Promise(r=>setTimeout(r,20));
+ const old=load(spot,monday-1000);await tick();const fresh=load(spot,monday+1000);await tick();
+ assert.equal(release.length,2,'the new week asks for its own result');release.forEach(f=>f());
+ const week=list=>new Set(list.beacons.map(b=>+b.id.split(':').at(-1)));
+ assert.deepEqual([...week(await old)],[weekOf(monday-1000)]);assert.deepEqual([...week(await fresh)],[weekOf(monday)]);
+ assert.deepEqual([...week(await load(spot,monday+2000))],[weekOf(monday)],'and the cache holds the new week');
 });
 
 test('tile loading follows the camera, caches, and survives an outage',async()=>{
