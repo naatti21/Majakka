@@ -10,7 +10,7 @@ import {riftsIn,riftWindow,RIFT_TIERS} from './game/rifts.mjs';
 import {routesFor,readiness,rewardFor,ROUTES,DAY_MS,JOURNEY_TEAM,JOURNEY_SLOTS} from './game/journeys.mjs';
 import {level,talentPoints,charges,maxCharges,linkCheck,linkRange,resonanceArc,encounterEase,kaikuLevel,gift,giftLevels,duelPerks,statsOf,teamOf,freeForJourney,journeyOf,journeyBonus,ordersView,tendable,tendRest} from './game/progress.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
-import {beaconSource} from './game/beacon-source.mjs';
+import {beaconSource,withBeacons,stillKnown} from './game/beacon-source.mjs';
 import {isBright,weekOf} from './game/beacon-engine.mjs';
 import {openEncounter,MODES} from './game/encounter.mjs';
 import {openRift} from './game/duel.mjs';
@@ -66,7 +66,7 @@ function pick(id){
 }
 // A beacon in view, or one the player has lit earlier that no longer comes from the engine.
 function recordOf(id){
- const known=records.find(n=>n.id===id),n=profile.game.nodes[id];
+ const known=records.find(n=>n.id===id)??(profile.game.nodes[id]?undefined:landmarks.find(l=>l.id===id)),n=profile.game.nodes[id];
  return known??(n?{id,name:n.name,type:n.type,location:n.location,until:n.until,mode:tendable(n,Date.now())?'field':'saved'}:undefined);
 }
 function clearRecords(){
@@ -79,8 +79,7 @@ async function viewport(b0){
   const data=await load(b0);
   if(turn!==revision)return;
   const [w,so,e,n]=b0,lm=landmarks.filter(l=>l.location.lng>=w-.05&&l.location.lng<=e+.05&&l.location.lat>=so-.03&&l.location.lat<=n+.03);
-  records=[...data.records,...lm];
-  const extra=fieldBeacons();records=[...records,...extra];
+  records=withBeacons(data.records,lm,field);
   selected=selected&&(recordOf(selected.id)??null);
   findBeacons(b0,turn);
   const walk=records.filter(n=>n.mode==='walkup');
@@ -101,20 +100,13 @@ async function viewport(b0){
  }catch(e){if(turn===revision){clearRecords();$('catalog').textContent='Regional records unavailable. Move the map or choose a region to retry.';}}
 }
 // Ask the engine for this view and merge the result when it arrives. The map never waits for it.
-const near=(a,b,m)=>Math.abs(a.lat-b.lat)<m/111000&&km(a,b)*1000<m;
-function fieldBeacons(){
- // The engine's own version of a known landmark wins: it stands on a safe path. Other doubles go.
- const ids=new Set(field.map(b=>b.id)),fixed=records.filter(r=>r.location&&!ids.has(r.id));
- records=records.filter(r=>r.mode!=='landmark'||!ids.has(r.id));
- return field.filter(b=>!records.some(r=>r.id===b.id)&&!fixed.some(r=>near(r.location,b.location,70)));
-}
 async function findBeacons(view,turn){
  beaconWeek=weekOf(Date.now());
  let found;try{found=await engine(view);}catch{return;}
  if(turn!==revision)return;
- field=found.beacons;
- records=[...records.filter(r=>r.mode!=='field'),...landmarks.filter(l=>!records.some(r=>r.id===l.id)&&inside(l.location,view))];
- const extra=fieldBeacons();records=[...records,...extra];
+ // A tile that did not load keeps the beacons already known for it, except lights that have moved on.
+ field=found.partial?stillKnown(field.filter(b=>inside(b.location,view)),found.beacons,Date.now()):found.beacons;
+ records=withBeacons(records.filter(r=>!['field','landmark'].includes(r.mode)),landmarks.filter(l=>inside(l.location,view)),field);
  const [w,s,e,n]=view,mid={lng:(w+e)/2,lat:(s+n)/2},list=records.filter(r=>r.mode==='field').sort((a,b)=>km(mid,a.location)-km(mid,b.location));
  $('engine').textContent=found.tooWide?'Zoom in to see the beacons of this area.':list.length?`${list.length} beacons here, placed by rule from the public map.${found.partial?' Some map tiles did not load.':''}`:found.partial?'New beacons need a network connection. Saved and landmark beacons still work.':'No safe public place for a beacon in this view.';
  $('found').replaceChildren(...list.slice(0,14).map(r=>{const b=document.createElement('button');b.textContent=r.name;b.onclick=()=>pick(r.id);return b;}));

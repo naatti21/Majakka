@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateBeacons,RULES,weekOf,isBright,tilesFor,tileOf,osmRef} from '../world/game/beacon-engine.mjs';
 import {readTile} from '../world/game/mvt.mjs';
-import {beaconSource} from '../world/game/beacon-source.mjs';
+import {beaconSource,withBeacons,stillKnown} from '../world/game/beacon-source.mjs';
 import {initial,reduce,besides} from '../world/player.mjs';
 import {simpleLayer,layer,len,num,str,zz,pack} from './fixtures/mvt.mjs';
 import {tendable} from '../world/game/progress.mjs';
@@ -157,4 +157,14 @@ test('a lit beacon can be tended from the save alone; an expired wayside light c
  // Lit from afar at the landmark itself, later met by the engine on its safe path.
  let far=reduce(initial(),{kind:'Awaken',node:{...hill,mode:'landmark',location:{lat:61.5004,lng:23.76}}},now);assert.equal(tendable(far.game.nodes[hill.id],now),false);
  far=reduce(far,{kind:'Tend',node:hill,fix:fix(now)},now);assert.deepEqual(far.game.nodes[hill.id].location,place);assert.equal(tendable(far.game.nodes[hill.id],now),true);
+});
+
+test('losing the connection never leaves a landmark on the map that cannot be opened',()=>{
+ const at=(lat,lng)=>({lat,lng}),mark={id:'osm:node/1',mode:'landmark',location:at(61.5,23.76)},safe={...mark,mode:'field',location:at(61.5004,23.76)};
+ const lane={id:'wayside:a',mode:'field',until:100,location:at(61.51,23.76)},walk={id:'osm:node/3',mode:'walkup',location:at(61.52,23.76)};
+ assert.deepEqual(withBeacons([walk],[mark],[safe,lane]),[walk,safe,lane],'the safe version replaces the landmark');
+ assert.deepEqual(withBeacons([walk],[mark],[]),[walk,mark],'and the landmark returns without it');
+ assert.deepEqual(withBeacons([walk],[walk],[{...safe,id:'osm:node/9',location:at(61.5203,23.76)}]),[walk],'no doubles');
+ assert.deepEqual(stillKnown([safe,lane],[],99),[safe,lane]);assert.deepEqual(stillKnown([safe,lane],[],100),[safe],'only the expired light goes');
+ assert.deepEqual(stillKnown([safe],[{...safe,name:'new'}],1),[{...safe,name:'new'}]);
 });

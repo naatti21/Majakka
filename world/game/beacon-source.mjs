@@ -47,3 +47,15 @@ export function beaconSource(fetcher=(...a)=>fetch(...a)){
   return {beacons:out,partial,tooWide:!want.length};
  };
 }
+// One list for the map: the engine's version of a landmark wins, because it stands on a safe
+// path. Every landmark without one stays as it is, and a generated double within 70 m goes.
+const near=(a,b)=>Math.hypot((a.lat-b.lat)*111195,(a.lng-b.lng)*111195*Math.cos(a.lat*Math.PI/180))<70;
+export function withBeacons(catalog,landmarks,field){
+ const ids=new Set(field.map(b=>b.id)),listed=new Set(catalog.map(r=>r.id));
+ const fixed=[...catalog,...landmarks.filter(l=>!ids.has(l.id)&&!listed.has(l.id))];
+ return [...fixed,...field.filter(b=>!listed.has(b.id)&&!fixed.some(r=>r.location&&near(r.location,b.location)))];
+}
+export function stillKnown(before,found,now){
+ const ids=new Set(found.map(b=>b.id));
+ return [...found,...before.filter(b=>!ids.has(b.id)&&(!b.until||now<b.until))];
+}
