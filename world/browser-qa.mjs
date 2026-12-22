@@ -21,7 +21,10 @@ try{
   assert(await p.locator('.maplibregl-canvas').evaluate(c=>!!c.getContext('webgl2')));
   await p.waitForTimeout(500);
   assert.equal(await p.locator('#balance').textContent(),'8');
-  await pin.click();await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
+  await p.locator('[data-tab=journal]').click();
+  await pin.click();
+  assert.equal(await p.locator('[data-tab=world]').getAttribute('aria-selected'),'true');
+  await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
   if(width===390){
    const session=await ctx.newCDPSession(p);
    await session.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'denied',origin:new URL(base).origin,browserContextId:(await session.send('Target.getTargetInfo')).targetInfo.browserContextId});
@@ -77,11 +80,16 @@ try{
  assert.equal(await movement.locator('.avatar').count(),0);
  await movement.close();
  console.log('Simulated 90 m walk: one Lumen persisted, no restored position.');
- const page=await browser.newPage();await page.addInitScript(()=>{
+ const page=await browser.newPage({viewport:{width:360,height:740}});await page.addInitScript(()=>{
   const get=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(t,...args){return t.startsWith('webgl')?null:get.call(this,t,...args);};
  });
  await page.goto(base);await page.locator('#begin').click();await page.waitForSelector('canvas.flat');
+ await page.locator('#focus-node').click();
+ assert.equal(await page.locator('#balance').textContent(),'8');
+ assert(await page.locator('#awaken').isVisible());
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.locator('#close').click();
  await page.locator('#places button').first().click();assert(await page.locator('#detail').isVisible());
  console.log('WebGL unavailable: selectable 2D atlas passed.');
  const denied=await browser.newPage();
@@ -96,6 +104,13 @@ try{
  await loop.route('https://tiles.openfreemap.org/**',r=>r.abort());
  await loop.goto(base);await loop.locator('#begin').click();await loop.locator('.gnode').first().waitFor();
  // Markers must stay anchored to the map: no CSS animation may override MapLibre's transform.
+ // The real catalog adds a tower which can change the visible subset at startup.
+ await loop.locator('.pin').filter({hasText:'Vanhankirkonpuisto'}).waitFor();
+ await loop.locator('#listen').click();
+ const rows=loop.locator('#radar-list button');
+ await rows.first().waitFor();
+ assert.equal(await rows.count(),Number((await loop.locator('#listen').innerText()).split(' · ')[1]));
+ await loop.locator('[aria-label="Close signals"]').click();
  const spot=()=>loop.evaluate(()=>['.kaiku','.gnode'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.x),Math.round(r.y)];}));
  await loop.locator('.kaiku').first().waitFor();const before=await spot();await loop.waitForTimeout(1300);assert.deepEqual(await spot(),before);
  const place=name=>loop.locator('#places button',{hasText:name}).click();
@@ -103,7 +118,9 @@ try{
  for(const n of names){await place(n);await loop.locator('#awaken').click();await loop.waitForFunction(n=>document.querySelector('#family').textContent.includes('Awakened'),n);}
  assert.equal(await loop.locator('#balance').textContent(),'2');
  for(let k=0;k<2;k++){
-  await loop.locator('.kaiku:not(.answered)').first().evaluate(e=>e.click());await loop.waitForSelector('.encounter');
+  if(k===0)await loop.locator('.kaiku:not(.answered)').first().evaluate(e=>e.click());
+  else {await loop.locator('#listen').click();await rows.first().click();}
+  await loop.waitForSelector('.encounter');
   // Tap inside the page on the frame the pulse is aligned: a driver round trip can take longer
   // than the whole window on a slow CI runner, which made this check flaky on main too.
   for(let i=0;i<3;i++){await loop.locator('.enc-tap').evaluate(tap=>new Promise(done=>{const box=tap.closest('.encounter');(function wait(){if(box.dataset.aligned==='true'){tap.click();done();}else requestAnimationFrame(wait);})();}));await loop.waitForTimeout(450);}

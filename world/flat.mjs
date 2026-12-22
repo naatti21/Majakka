@@ -1,3 +1,4 @@
+import {palette} from './game/blue-hour.mjs';
 // WebGL-free view of the same sourced street extract, nodes and private GPS fix.
 export function flatMap(host,onMove,onPick,status,onKaiku=()=>{}){
  host.replaceChildren();
@@ -8,11 +9,11 @@ export function flatMap(host,onMove,onPick,status,onKaiku=()=>{}){
   const w=canvas.width=host.clientWidth,h=canvas.height=host.clientHeight;
   const dy=span*Math.cos(y*Math.PI/180)*h/w;
   const project=([lng,lat])=>[(lng-x)/span*w+w/2,(y-lat)/dy*h+h/2];
-  ctx.fillStyle='#111e26';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle=palette.land;ctx.fillRect(0,0,w,h);
   for(const f of features){
    const line=f.geometry.type==='LineString',pts=line?f.geometry.coordinates:f.geometry.coordinates[0];
    ctx.beginPath();pts.forEach((p,i)=>ctx[i?'lineTo':'moveTo'](...project(p)));
-   if(line){ctx.strokeStyle='#45565f';ctx.stroke();}else{ctx.fillStyle=({water:'#193846',park:'#203e37',building:'#29383e'})[f.properties.kind];ctx.fill();}
+   if(line){ctx.strokeStyle=palette.road;ctx.stroke();}else{ctx.fillStyle=palette[f.properties.kind];ctx.fill();}
   }
   targets=[];
   ctx.fillStyle='#7fe3ef29';
