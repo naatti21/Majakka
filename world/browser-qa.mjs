@@ -215,6 +215,13 @@ try{
  assert(!/accuracy|speed|"fix"/.test(stored),'no position in the saved record');
  assert(asked.every(u=>!/61\.\d{3}|23\.\d{3}/.test(u)),'no coordinates in any request');
  assert(await field.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // Without any map connection the lit beacon is still offered on the spot, from the save alone.
+ await field.unroute('https://tiles.openfreemap.org/**');await field.route('https://tiles.openfreemap.org/**',r=>r.abort());
+ await field.reload();await field.locator('.gnode.awake').first().waitFor({state:'attached'});
+ await field.locator('[data-tab=world]').click();await stand(beside);await field.locator('#gps').click();
+ await field.locator('.gnode.awake',{hasText:museum.name}).first().waitFor();
+ await field.locator('.gnode.awake',{hasText:museum.name}).first().evaluate(e=>e.click());
+ assert.match(await field.locator('#tend').innerText(),/Warm for|Tend/,'tending is offered offline');
  // Follow round: progress needs a finger that is really down.
  const touch=await field.evaluate(async()=>{
   const {openEncounter}=await import(new URL('game/encounter.mjs',location.href)),{SPECIES}=await import(new URL('game/species.mjs',location.href));

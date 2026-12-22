@@ -38,7 +38,7 @@ export function validateGame(g){
   (g.companion===null||g.kaiku.some(k=>k.id===g.companion))&&
   Object.entries(g.guardians??{}).every(([n,k])=>g.nodes[n]&&g.kaiku.some(x=>x.id===k)&&k!==g.companion)&&
   Object.values(g.essence??{}).every(isCount)&&
-  Object.values(g.nodes??{}).every(n=>isPlace(n.location)&&isCount(n.at)&&[1,2,3].includes(n.level))&&
+  Object.values(g.nodes??{}).every(n=>isPlace(n.location)&&isCount(n.at)&&[1,2,3].includes(n.level)&&[undefined,true].includes(n.field)&&(n.until===undefined||isCount(n.until)))&&
   Object.values(g.links??{}).every(l=>g.nodes[l.a]&&g.nodes[l.b]&&l.status==='Committed')&&
   typeof g.fields==='object'&&typeof g.encounters==='object'&&isCount(g.charges?.count)&&isCount(g.charges?.since)&&
   Array.isArray(g.missions)&&g.missions.every(m=>MISSIONS.some(x=>x.id===m))&&
@@ -74,6 +74,9 @@ export function charges(g,now){
  const gained=Math.floor(Math.max(0,now-c.since)/GAME.remoteRechargeMs),count=Math.min(max,c.count+gained);
  return {count,next:count>=max?null:c.since+(gained+1)*GAME.remoteRechargeMs};
 }
+// A beacon on a walkable spot can be tended from the save alone; a wayside light until it moves.
+const walkable=n=>['field','walkup'].includes(n.mode)?{field:true,...(n.until?{until:n.until}:{})}:{};
+export const tendable=(n,now)=>Boolean(n?.field&&(!n.until||now<n.until));
 export const tendRest=(g,id,now)=>Math.max(0,(g.tended[id]??-Infinity)+GAME.tendMs-now);
 export const kaikuLevel=k=>kaikuLevelOf(k.xp)+k.base-1;
 const km=(a,b)=>distanceKm({latitude:a.lat,longitude:a.lng},{latitude:b.lat,longitude:b.lng});
@@ -129,19 +132,22 @@ export function reduceGame(state,action,now){
   const n=action.node;
   if(!isId(n?.id)||!isPlace(n.location)||!['walkup','landmark','field'].includes(n.mode))throw Error('This record cannot be awakened from the map.');
   if(g.nodes[n.id])throw Error('Already awakened.');
+  if(n.until&&now>=n.until)throw Error('This light has already moved on.');
   // Standing by a beacon lights it for free. From afar it costs Lumen, and wayside lights stay out of reach.
   if(!action.onSite){
    if(n.grade==='wayside')throw Error('A wayside light can only be lit on the spot.');
    const pay=spendLumen(s.wallet,GAME.awakenCost);if(!pay.ok)throw Error(`Awakening needs ${GAME.awakenCost} Lumen.`);
    s.wallet=pay.wallet;
   }
-  g.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type,level:1};
+  g.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type,level:1,...walkable(n)};
   award(s,Math.round(GAME.xp.awaken*(n.grade==='great'?1.5:n.grade==='wayside'?.7:1)),log);mission(s,'awaken',log);if(action.onSite)mission(s,'onsite',log);log.push({sound:'attune'});break;
  }
  case 'Tend':{
   // player.mjs has already checked a fresh position beside the beacon. Only the time is kept.
   const id=action.node?.id;if(!g.nodes[id])throw Error('Light this beacon first.');
   const rest=tendRest(g,id,now);if(rest)throw Error('This beacon is still warm. Come back later.');
+  // Remember the public spot, so the beacon can be tended later without a map connection.
+  if(isPlace(action.node.location))Object.assign(g.nodes[id],{location:{lat:action.node.location.lat,lng:action.node.location.lng}},walkable(action.node));
   g.tended[id]=now;g.tends++;
   const r=grantEarnedLumen(s.wallet,1,now);s.wallet=r.wallet;
   award(s,GAME.xp.tend,log);log.push({tended:g.nodes[id].name,lumen:r.granted,sound:'attune'});if(isBright(id,now))shards(s,2,log);break;

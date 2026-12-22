@@ -6,6 +6,7 @@ import {readTile} from '../world/game/mvt.mjs';
 import {beaconSource} from '../world/game/beacon-source.mjs';
 import {initial,reduce,besides} from '../world/player.mjs';
 import {simpleLayer,layer,len,num,str,zz,pack} from './fixtures/mvt.mjs';
+import {tendable} from '../world/game/progress.mjs';
 import {GAME} from '../world/game/config.mjs';
 
 const [X,Y]=tileOf(61.4985,23.7634),n=2**14,lat=Math.atan(Math.sinh(Math.PI*(1-2*(Y+.5)/n))),SIZE=40075016.686*Math.cos(lat)/n,U=4096/SIZE;
@@ -73,14 +74,15 @@ test('density: spacing, tile cap, family cap and a free tile border',()=>{
 });
 
 test('wayside lights fill quiet ground, move every week and are lit only on the spot',()=>{
+ const now=Date.UTC(2026,11,22,12),W=weekOf(now);
  const grid=[];for(let k=50;k<1150;k+=80)grid.push(path([30,k],[SIZE-30,k]));
- const a=make({transportation:grid},2900),b=make({transportation:grid},2901);
- assert(a.length>=2&&a.every(x=>x.grade==='wayside'));assert.deepEqual(make({transportation:grid},2900),a);
+ const a=make({transportation:grid},W),b=make({transportation:grid},W+1);
+ assert(a.length>=2&&a.every(x=>x.grade==='wayside'));assert.deepEqual(make({transportation:grid},W),a);
  assert(!a.some(x=>b.some(y=>y.id===x.id)));
  assert.equal(weekOf(Date.UTC(2026,11,20,23,59))+1,weekOf(Date.UTC(2026,11,21)),'weeks turn on Monday');
- for(const x of a)assert.equal(weekOf(x.until-1),2900);
- for(const x of a)assert.equal(weekOf(x.until),2901);
- const now=Date.UTC(2026,11,22,12),fix=(dLat=0)=>({lat:a[0].location.lat+dLat,lng:a[0].location.lng,accuracy:5,speed:1,time:now});
+ for(const x of a)assert.equal(weekOf(x.until-1),W);
+ for(const x of a)assert.equal(weekOf(x.until),W+1);
+ const fix=(dLat=0)=>({lat:a[0].location.lat+dLat,lng:a[0].location.lng,accuracy:5,speed:1,time:now});
  assert.throws(()=>reduce(initial(),{kind:'Awaken',node:a[0]},now),/on the spot/);
  assert.throws(()=>reduce(initial(),{kind:'Awaken',node:a[0],fix:fix(.0008)},now),/on the spot/,'89 m away');
  assert.throws(()=>reduce(initial(),{kind:'Awaken',node:a[0],fix:{...fix(),time:now-60000}},now),/on the spot/,'old fix');
@@ -141,4 +143,18 @@ test('tile loading follows the camera, caches, and survives an outage',async()=>
  broken=true;assert.equal((await load([24,61.4,24.001,61.401],now)).partial,true);
  const foreign=beaconSource(async()=>({ok:true,json:async()=>({tiles:['https://example.com/{z}/{x}/{y}']})}));
  assert.equal((await foreign(view,now)).partial,true,'a foreign tile source is refused');
+});
+
+test('a lit beacon can be tended from the save alone; an expired wayside light cannot',()=>{
+ const now=Date.UTC(2026,11,22,12),place={lat:61.5,lng:23.76},fix=t=>({...place,accuracy:5,speed:1,time:t});
+ const hill={id:'osm:node/7',name:'Hill',type:'Observer',mode:'field',grade:'great',location:place},lane={...hill,id:'wayside:x',grade:'wayside',until:now+GAME.tendMs};
+ let s=initial();for(const node of [hill,lane])s=reduce(s,{kind:'Awaken',node,fix:fix(now)},now);
+ assert.equal(tendable(s.game.nodes[hill.id],now+1e10),true);
+ assert.equal(tendable(s.game.nodes[lane.id],now),true);assert.equal(tendable(s.game.nodes[lane.id],lane.until),false);
+ const {name,type,location}=s.game.nodes[hill.id];
+ s=reduce(s,{kind:'Tend',node:{id:hill.id,name,type,location,mode:'field'},fix:fix(now)},now);assert.equal(s.game.tends,1);
+ assert.throws(()=>reduce(initial(),{kind:'Awaken',node:lane,fix:fix(lane.until)},lane.until),/moved on/);
+ // Lit from afar at the landmark itself, later met by the engine on its safe path.
+ let far=reduce(initial(),{kind:'Awaken',node:{...hill,mode:'landmark',location:{lat:61.5004,lng:23.76}}},now);assert.equal(tendable(far.game.nodes[hill.id],now),false);
+ far=reduce(far,{kind:'Tend',node:hill,fix:fix(now)},now);assert.deepEqual(far.game.nodes[hill.id].location,place);assert.equal(tendable(far.game.nodes[hill.id],now),true);
 });

@@ -8,10 +8,10 @@ import {skyAt,isNight,SKIES} from './game/sky.mjs';
 import {lightAt} from './game/blue-hour.mjs';
 import {riftsIn,riftWindow,RIFT_TIERS} from './game/rifts.mjs';
 import {routesFor,readiness,rewardFor,ROUTES,DAY_MS,JOURNEY_TEAM,JOURNEY_SLOTS} from './game/journeys.mjs';
-import {level,talentPoints,charges,maxCharges,linkCheck,linkRange,resonanceArc,encounterEase,kaikuLevel,gift,giftLevels,duelPerks,statsOf,teamOf,freeForJourney,journeyOf,journeyBonus,ordersView,tendRest} from './game/progress.mjs';
+import {level,talentPoints,charges,maxCharges,linkCheck,linkRange,resonanceArc,encounterEase,kaikuLevel,gift,giftLevels,duelPerks,statsOf,teamOf,freeForJourney,journeyOf,journeyBonus,ordersView,tendable,tendRest} from './game/progress.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
 import {beaconSource} from './game/beacon-source.mjs';
-import {isBright} from './game/beacon-engine.mjs';
+import {isBright,weekOf} from './game/beacon-engine.mjs';
 import {openEncounter,MODES} from './game/encounter.mjs';
 import {openRift} from './game/duel.mjs';
 import {initStage,picture} from './game/stage.mjs';
@@ -22,6 +22,7 @@ import {flatMap} from './flat.mjs';
 const $=id=>document.getElementById(id),load=catalogClient(),motion=motionSession();
 const sheet=document.querySelector('.sheet');
 let map,records=[],selected=null,fix=null,watch=null,session=0,release,canEarn=false;
+let beaconWeek=-1;
 let profile=initial(),transaction,revision=0,landmarks=[],bounds=null,signals=[],rifts=[],shownWindow=-1,shownRifts=-1,sky=SKIES.clear,engine=beaconSource(),field=[];
 const centers={tampere:[23.761,61.499],nokia:[23.51,61.48],ruovesi:[24.06,61.987]};
 const info=t=>{$('response').textContent=t;};
@@ -66,7 +67,7 @@ function pick(id){
 // A beacon in view, or one the player has lit earlier that no longer comes from the engine.
 function recordOf(id){
  const known=records.find(n=>n.id===id),n=profile.game.nodes[id];
- return known??(n?{id,name:n.name,type:n.type,location:n.location,mode:'saved'}:undefined);
+ return known??(n?{id,name:n.name,type:n.type,location:n.location,until:n.until,mode:tendable(n,Date.now())?'field':'saved'}:undefined);
 }
 function clearRecords(){
  records=[];selected=null;$('places').replaceChildren();map?.setNodes([]);sync();
@@ -108,6 +109,7 @@ function fieldBeacons(){
  return field.filter(b=>!records.some(r=>r.id===b.id)&&!fixed.some(r=>near(r.location,b.location,70)));
 }
 async function findBeacons(view,turn){
+ beaconWeek=weekOf(Date.now());
  let found;try{found=await engine(view);}catch{return;}
  if(turn!==revision)return;
  field=found.beacons;
@@ -281,7 +283,10 @@ function refreshSky(now=Date.now()){
 }
 const span=ms=>{const m=Math.max(1,Math.ceil(ms/60000));return m>=2880?Math.floor(m/1440)+' days':m>=60?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):m+' min';};
 $('sky-chip').onclick=()=>toast(sky.name+' · '+sky.effect);
-setInterval(()=>{if(windowOf(Date.now())!==shownWindow||riftWindow(Date.now())!==shownRifts)refreshSignals();else{refreshSky();renderGame();}},15000);
+// The map may stay still over the week change, or come back online: ask for this view again.
+const renewBeacons=()=>bounds&&findBeacons(bounds,revision);
+window.addEventListener('online',renewBeacons);
+setInterval(()=>{if(weekOf(Date.now())!==beaconWeek)renewBeacons();if(windowOf(Date.now())!==shownWindow||riftWindow(Date.now())!==shownRifts)refreshSignals();else{refreshSky();renderGame();}},15000);
 function isNear(o){
  return Boolean(fix&&validFix(fix,Date.now())&&km(fix,o.location)*1000+fix.accuracy<=GAME.nearMeters);
 }
@@ -491,7 +496,8 @@ function renderGame(){
 // On the move: the closest beacon, and the one thing to do when you stand beside it.
 function showHere(G,now){
  const box=$('here');box.hidden=true;if(!fix||!validFix(fix,now))return;
- const list=records.filter(r=>['field','walkup'].includes(r.mode)&&r.location).map(r=>({r,d:km(fix,r.location)*1000,rest:tendRest(G,r.id,now)})).filter(x=>!x.rest).sort((a,b)=>a.d-b.d);
+ const known=new Set(records.map(r=>r.id)),saved=Object.keys(G.nodes).filter(id=>!known.has(id)).map(recordOf);
+ const list=[...records,...saved].filter(r=>['field','walkup'].includes(r.mode)&&r.location).map(r=>({r,d:km(fix,r.location)*1000,rest:tendRest(G,r.id,now)})).filter(x=>!x.rest).sort((a,b)=>a.d-b.d);
  if(!list.length)return;
  const {r,d}=list[0],here=besides(fix,r,now),lit=Boolean(G.nodes[r.id]);
  box.hidden=false;box.classList.toggle('ready',here);
