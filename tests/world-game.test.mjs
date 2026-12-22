@@ -38,7 +38,7 @@ test('species identity and stats are stable and include the approved Flintail li
 
 test('schema 1 pilot records migrate without losing wallet or field notes',()=>{
  const old={schema:1,wallet:{balance:11,earned:[],lastChannelAtMs:null},studies:['x'],visits:[],lastMove:0};
- const s=validate(old);assert.equal(s.schema,2);assert.equal(s.wallet.balance,11);assert.deepEqual(s.studies,['x']);
+ const s=validate(old);assert.equal(s.schema,3);assert.equal(s.wallet.balance,11);assert.deepEqual(s.studies,['x']);
  assert.equal(s.game.xp,0);
 });
 

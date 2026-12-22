@@ -6,7 +6,7 @@ const root=resolve(import.meta.dirname,'../..');
 const out=resolve(root,'.preview-build');
 if(relative(root,out)!=='.preview-build')throw Error('Unexpected build directory');
 await rm(out,{recursive:true,force:true});
-const files=['world/index.html','world/world.css','world/app.mjs','world/map.mjs','world/beacons.mjs','world/catalog.mjs','world/flat.mjs','world/player.mjs','world/data','world/game','walk-energy.js','game-rules/wallet.mjs','game-rules/geo.mjs','game-rules/identity.mjs','game-rules/field.mjs','game-rules/balance-config.json','experiments/node-family-v01/beacon-model.js','experiments/node-family-v01/beacon-materials.js','assets/mark.svg'];
+const files=['world/index.html','world/world.css','world/app.mjs','world/map.mjs','world/beacons.mjs','world/three.mjs','world/catalog.mjs','world/flat.mjs','world/player.mjs','world/data','world/game','walk-energy.js','game-rules/wallet.mjs','game-rules/geo.mjs','game-rules/identity.mjs','game-rules/field.mjs','game-rules/balance-config.json','experiments/node-family-v01/beacon-model.js','experiments/node-family-v01/beacon-materials.js','assets/mark.svg'];
 async function copy(from,to=from){
  await mkdir(dirname(resolve(out,to)),{recursive:true});
  await cp(resolve(root,from),resolve(out,to),{recursive:true});
@@ -19,7 +19,7 @@ for(const pkg of ['maplibre-gl','three','@fontsource/inter']){
   try{await copy(dir+'/'+f,target+'/'+f);}catch(e){if(f==='LICENSE.txt'||f==='LICENSE'){if(e.code==='ENOENT')continue;}throw e;}
  }
 }
-for(const p of ['world/index.html','world/map.mjs','world/beacons.mjs','world/game/kaiku-studio.html']){
+for(const p of ['world/index.html','world/map.mjs','world/three.mjs','world/game/kaiku-studio.html']){
  const file=resolve(out,p);
  await writeFile(file,(await readFile(file,'utf8')).replaceAll('node_modules/','vendor/'));
 }

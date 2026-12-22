@@ -1,7 +1,7 @@
 import '../walk-energy.js';
 import {createWallet,grantEarnedLumen,channelLumen,WALLET_LIMITS} from '../game-rules/wallet.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
-import {initialGame,validateGame,reduceGame,GAME_ACTIONS} from './game/progress.mjs';
+import {initialGame,upgradeGame,validateGame,reduceGame,GAME_ACTIONS} from './game/progress.mjs';
 import {GAME} from './game/config.mjs';
 const logs=new WeakMap();
 // Feedback (XP, missions, sounds) produced by the action that created this state.
@@ -19,6 +19,10 @@ export function validFix(fix,now){
 export function reach(fix,node,now){
  return Boolean(node?.mode==='walkup'&&node.location&&validFix(fix,now)&&distance(fix,node.location)+fix.accuracy<=pilot.reach);
 }
+// Close enough to light or tend a beacon: fresh fix, walking speed, uncertainty included.
+export function besides(fix,node,now){
+ return Boolean(['field','walkup'].includes(node?.mode)&&node.location&&validFix(fix,now)&&distance(fix,node.location)+fix.accuracy<=GAME.nearMeters);
+}
 export function motionSession(){
  const walk=MajakkaWalkEnergy.create();
  let prior=null;
@@ -32,12 +36,17 @@ export function motionSession(){
   clear(){walk.reset();prior=null;}
  };
 }
-export function initial(){return {schema:2,wallet:createWallet(),studies:[],visits:[],lastMove:0,game:initialGame()};}
+export function initial(){return {schema:3,wallet:createWallet(),studies:[],visits:[],lastMove:0,game:initialGame()};}
 // Schema 1 (GPS World S1) records keep their wallet and notes and gain an empty game.
-export function migrate(s){return s?.schema===1?{...s,schema:2,game:initialGame()}:s;}
+// Schema 2 (World Loop 1.0) records keep their whole game and gain the 1.1 systems.
+export function migrate(s){
+ if(s?.schema===1)return {...s,schema:3,game:initialGame()};
+ if(s?.schema===2)return {...s,schema:3,game:upgradeGame(s.game)};
+ return s;
+}
 export function validate(record){
  const s=migrate(record),w=s?.wallet;
- if(s?.schema!==2||!Number.isSafeInteger(w?.balance)||w.balance<0||w.balance>WALLET_LIMITS.cap||
+ if(s?.schema!==3||!Number.isSafeInteger(w?.balance)||w.balance<0||w.balance>WALLET_LIMITS.cap||
  !Array.isArray(w.earned)||w.earned.some(e=>!Number.isSafeInteger(e?.atMs)||e.atMs<0||!Number.isSafeInteger(e.amount)||e.amount<=0)||
  !(w.lastChannelAtMs===null||Number.isSafeInteger(w.lastChannelAtMs)&&w.lastChannelAtMs>=0)||
  !Number.isSafeInteger(s.lastMove)||s.lastMove<0||
@@ -66,7 +75,11 @@ export function reduce(state,action,now){
   s.wallet=credit.wallet;
   log.push(...reduceGame(s,{kind:'GuardianTribute'},now));
  }else if(GAME_ACTIONS.includes(action.kind)&&action.kind!=='GuardianTribute'){
-  log.push(...reduceGame(s,action,now));
+  // A position proves presence here and is dropped: it never reaches the saved record.
+  const {fix,...rest}=action;
+  if(action.kind==='Tend'&&!besides(fix,action.node,now))throw Error('Stand beside the beacon with a fresh GPS position.');
+  if(action.kind==='Awaken')rest.onSite=besides(fix,action.node,now);
+  log.push(...reduceGame(s,rest,now));
  }else throw Error('Unsupported pilot action.');
  return s;
 }

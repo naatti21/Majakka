@@ -2,9 +2,31 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
+import {district} from '../tests/fixtures/mvt.mjs';
 const base=process.env.WORLD_URL??'http://127.0.0.1:4187/world/';
 const output=process.env.EVIDENCE??'docs/evidence/gps-s1';
 await mkdir(output,{recursive:true});
+// Plays one encounter inside the page, whichever of the four modes the species asks for. It
+// reads the same state the screen draws and answers with real clicks and pointer events: a
+// driver round trip can take longer than a whole timing window on a slow CI runner.
+const playEncounter=page=>page.locator('.encounter').evaluate(box=>new Promise((done,fail)=>{
+ const tap=box.querySelector('.enc-tap'),stage=box.querySelector('.enc-stage>canvas'),seen=new Set(),started=performance.now();
+ const fire=(el,type,x=0,y=0)=>el.dispatchEvent(new PointerEvent(type,{clientX:x,clientY:y,pointerId:7,buttons:type==='pointerup'?0:1,bubbles:true}));
+ let round='',down=false,hold=false,last='',rest=0;
+ (function step(){
+  const d=box.dataset;
+  if(d.mode==='done'){done([...seen]);return;}
+  if(performance.now()-started>75000){fail(Error('Encounter stuck: '+JSON.stringify({...d})));return;}
+  if(d.round!==round){round=d.round;down=false;}
+  if(d.mode)seen.add(d.mode);
+  if(d.mode==='tune'&&d.aligned==='true')tap.click();
+  if(d.mode==='echo'&&d.next&&rest--<=0){box.querySelector('.pad'+d.next).click();rest=3;}
+  if(d.mode==='trace'&&d.target){const r=stage.getBoundingClientRect(),[x,y]=d.target.split(',').map(Number);fire(stage,down?'pointermove':'pointerdown',r.left+x/320*r.width,r.top+y/320*r.height);down=true;}
+  const calm=d.mode==='approach'&&d.state==='calm';
+  if(calm!==hold){fire(tap,calm?'pointerdown':'pointerup');hold=calm;}
+  requestAnimationFrame(step);
+ })();
+}));
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
  for(const [width,height] of [[390,844],[412,915]]){
@@ -145,9 +167,7 @@ try{
   if(k===0)await loop.locator('.kaiku:not(.answered)').first().evaluate(e=>e.click());
   else {await loop.locator('#listen').click();await rows.first().click();}
   await loop.waitForSelector('.encounter');
-  // Tap inside the page on the frame the pulse is aligned: a driver round trip can take longer
-  // than the whole window on a slow CI runner, which made this check flaky on main too.
-  for(let i=0;i<3;i++){await loop.locator('.enc-tap').evaluate(tap=>new Promise(done=>{const box=tap.closest('.encounter');(function wait(){if(box.dataset.aligned==='true'){tap.click();done();}else requestAnimationFrame(wait);})();}));await loop.waitForTimeout(450);}
+  await playEncounter(loop);
   await loop.locator('.enc-leave').click();
  }
  assert.match(await loop.locator('#kaiku-count').textContent(),/^[12]$/,'No Kaiku bonded · '+await loop.locator('#response').textContent()+' · '+JSON.stringify(loopErrors));
@@ -162,4 +182,49 @@ try{
  await loop.screenshot({path:output+'/world-loop-412.png'});
  assert.deepEqual(loopErrors,[]);
  console.log('World loop: 3 Nodes, Kaiku bonds, field closed, talent spent and persisted.');
+
+ // World 1.1 outdoors: the engine places beacons from a hand-made tile; walk to one, light it free.
+ const start={latitude:61.4985,longitude:23.7634},outdoors=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,permissions:['geolocation'],geolocation:{...start,accuracy:4}});
+ const field=await outdoors.newPage(),fieldErrors=[],asked=[];field.on('pageerror',e=>fieldErrors.push(e.message));
+ await field.route('https://tiles.openfreemap.org/**',r=>{const u=r.request().url();asked.push(u);
+  if(u.endsWith('/planet'))return r.fulfill({json:{tiles:['https://tiles.openfreemap.org/planet/qa/{z}/{x}/{y}.pbf']},headers:{'access-control-allow-origin':'*'}});
+  const at=/\/planet\/qa\/14\/(\d+)\/(\d+)/.exec(u);
+  if(at)return r.fulfill({body:Buffer.from(district(+at[1],+at[2])),contentType:'application/x-protobuf',headers:{'access-control-allow-origin':'*'}});
+  return r.abort();});
+ await field.goto(base+(base.includes('?')?'&':'?')+'qa');await field.locator('#begin').click();
+ await field.locator('.gnode',{hasText:'Test Lookout'}).first().waitFor();
+ await field.locator('[data-tab=world]').click();await field.locator('#gps').click();await field.locator('#here').waitFor();
+ assert.match(await field.locator('#here').innerText(),/Nearest beacon · \d+ m/);
+ await field.locator('#here').click();assert.match(await field.locator('#awaken').innerText(),/from afar|Walk here/);
+ const museum=await field.evaluate(async()=>{
+  const {generateBeacons,tilesFor,weekOf,LAYERS}=await import(new URL('game/beacon-engine.mjs',location.href)),{readTile}=await import(new URL('game/mvt.mjs',location.href));
+  const c=majakkaMap.getCenter(),[[x,y]]=tilesFor([c.lng,c.lat,c.lng,c.lat]),buf=await(await fetch(`https://tiles.openfreemap.org/planet/qa/14/${x}/${y}.pbf`)).arrayBuffer();
+  return generateBeacons(x,y,readTile(new Uint8Array(buf),LAYERS),weekOf(Date.now())).find(b=>b.name==='Test Museum');});
+ await field.locator('#close').click();await field.locator('[data-tab=world]').click();await field.locator('#gps').click();
+ await outdoors.setGeolocation({latitude:museum.location.lat,longitude:museum.location.lng,accuracy:4});
+ await field.locator('#gps').click();await field.locator('#here.ready',{hasText:museum.name}).waitFor();
+ await field.locator('#here').click();assert.match(await field.locator('#awaken').innerText(),/free/);
+ await field.screenshot({path:output+'/on-site-360.png'});
+ await field.locator('#awaken').click();await field.waitForFunction(()=>document.querySelector('#family').textContent.includes('Awakened'));
+ assert.equal(await field.locator('#balance').textContent(),'8','lighting on the spot costs nothing');
+ await field.locator('#tend').click();await field.waitForFunction(()=>document.querySelector('#balance').textContent==='9');
+ const stored=await field.evaluate(()=>new Promise(res=>{const q=indexedDB.open('majakka.gps-world.pilot',1);q.onsuccess=()=>{const g=q.result.transaction('player').objectStore('player').get('local');g.onsuccess=()=>res(JSON.stringify(g.result));};}));
+ assert(!/accuracy|speed|"fix"/.test(stored),'no position in the saved record');
+ assert(asked.every(u=>!/61\.\d{3}|23\.\d{3}/.test(u)),'no coordinates in any request');
+ assert(await field.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.deepEqual(fieldErrors,[]);await outdoors.close();
+ console.log('Beacon engine: walked to a generated beacon, lit it free, tended it; no position stored or sent.');
+ // World 1.1 rift: play a duel to its end, whatever the result.
+ await loop.locator('#listen').click();
+ if(await loop.locator('#rift-list button').count()){
+  await loop.locator('#rift-list button').first().click();await loop.locator('.rift .primary').click();
+  for(let i=0;i<9&&!await loop.locator('.rift').getAttribute('data-result');i++){await loop.locator('.rift .move:not([disabled])').first().click();await loop.waitForTimeout(500);}
+  assert.match(await loop.locator('.rift').getAttribute('data-result'),/won|lost/);
+  await loop.locator('.rift .primary').click();await loop.locator('.rift').waitFor({state:'detached'});
+  console.log('Gloom rift: a full duel was played and recorded.');
+ }else{console.log('Gloom rift: none open in this view right now; rules are covered by tests/world-play.test.mjs.');await loop.locator('[aria-label="Close signals"]').click();}
+ await loop.locator('[data-tab=kaiku]').click();await loop.locator('[data-seg=journeys]').click();
+ assert.equal(await loop.locator('.route').count(),3);
+ await loop.locator('[data-seg=atlas]').click();assert.equal(await loop.locator('.dex-card').count(),9);
+ assert.deepEqual(loopErrors,[]);
 }finally{await browser.close();}

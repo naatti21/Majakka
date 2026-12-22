@@ -1,63 +1,63 @@
 // Shared Kaiku ecology for the pilot. Occurrences derive ONLY from world version,
 // a fixed geographic cell and the UTC time window: never from a player, device,
 // camera centre or refresh. Every player sees the same species, form, quality and spot.
-// The bundled habitat mask (water-mask.mjs, pinned build) is part of the world version.
-// A future server materializes the same function and signs the result.
+// The bundled habitat mask (water-mask.mjs, pinned build) and the shared sky (sky.mjs) are
+// part of the world version. A future server materializes the same function and signs it.
 import {GAME,WORLD_VERSION} from './config.mjs';
-import {SPECIES} from './species.mjs';
+import {SPECIES,SPECIES_IDS} from './species.mjs';
 import {habitatAt,isShore,isWater,fits} from './terrain.mjs';
+import {hash,random,weighted} from './random.mjs';
+import {skyAt,solarHour,isNight} from './sky.mjs';
+export {hash,solarHour};
 
-export function hash(text){
- let h=2166136261;
- for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619);}
- return h>>>0;
-}
-function random(seed){
- let a=seed;
- return ()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
-}
 const {cellLat,cellLng,windowMs,chance,maxCells,shoreChance,openWaterChance,shorePreference,habitatSamples}=GAME.spawn;
 export const windowOf=now=>Math.floor(now/windowMs);
 export const cellOf=(lat,lng)=>[Math.floor(lat/cellLat),Math.floor(lng/cellLng)];
 
-// Local solar hour from UTC and longitude, so nocturnal Kaiku follow real night anywhere.
-export function solarHour(now,lng){return(((now/3600000)+lng/15)%24+24)%24;}
+const DAY={MOSSWAKE:30,QUILLCAIRN:14,EMBERTUFT:16,FLINTAIL:20,RIMEHOOT:5,VEILMOTH:5,RILLTIDE:26,FATHOMPIKE:5};
+const NIGHT={MOSSWAKE:16,QUILLCAIRN:26,EMBERTUFT:6,FLINTAIL:17,RIMEHOOT:14,VEILMOTH:17,RILLTIDE:22,FATHOMPIKE:11};
+// Aurorhind has no everyday weight: only an aurora gives it one.
+const LEGEND_WEIGHT=2.2;
+export function spawnWeights(sky,night){
+ const base=night?NIGHT:DAY;
+ return SPECIES_IDS.map(id=>[id,id==='AURORHIND'?(sky.id==='aurora'?LEGEND_WEIGHT:0):base[id]*(sky.boost[id]??1)]);
+}
 
-// Kaiku live where they fit: land species stay on land, winged ones may hover over water,
-// and every species leans toward shores. Outside the habitat mask the old rules apply.
+// Kaiku live where they fit: land species stay on land, water species in lakes, winged ones may
+// hover over both, and every species leans toward shores. Outside the mask anything on land goes.
 export function occurrence(row,col,window){
  const id=`kaiku:${WORLD_VERSION}:${row}:${col}:${window}`;
  const r=random(hash(id));
  const gate=r();
- const lat=(row+.15+r()*.7)*cellLat,lng=(col+.15+r()*.7)*cellLng;
- const hour=solarHour(window*windowMs+windowMs/2,lng),night=hour<6||hour>=20,roll=r();
- let species=roll<(night?.25:.10)?'VEILMOTH':roll<(night?.60:.45)?'FLINTAIL':'MOSSWAKE';
- const quality=Math.floor(r()*16),level=1+Math.floor(r()*5);
- const spot=habitatSpot(id,row,col,lat,lng,species);
- if(gate>=(spot?.odds??chance)||spot?.none)return null;
- if(spot)species=spot.species;
- const at=spot?spot.location:{lat,lng};
- return {id,species,quality,level,
-  location:{lat:+at.lat.toFixed(6),lng:+at.lng.toFixed(6)},
+ const lat=(row+.15+r()*.7)*cellLat,lng=(col+.15+r()*.7)*cellLng,middle=window*windowMs+windowMs/2;
+ const roll=r(),quality=Math.floor(r()*16),level=1+Math.floor(r()*5);
+ const spots=sampleSpots(id,row,col,lat,lng),known=spots.some(s=>s.h!==null);
+ const shore=spots.some(s=>isShore(s.h)),open=known&&spots.every(s=>s.h===null||isWater(s.h));
+ if(gate>=(shore?shoreChance:open?openWaterChance:chance))return null;
+ const sky=skyAt(lat,lng,middle);
+ // Unknown terrain is treated as land, so a lake Kaiku never turns up in an unmapped street.
+ const can=habitat=>known?spots.some(s=>s.h!==null&&fits(habitat,s.h)):habitat!=='water';
+ const weights=spawnWeights(sky,isNight(middle,lng)).filter(([k,w])=>w>0&&can(SPECIES[k].habitat));
+ const species=weighted(weights,roll);
+ if(!species)return null;
+ const at=known?spotFor(id,spots,SPECIES[species].habitat):spots[0];
+ return {id,species,quality,level,sky:sky.id,
+  location:{lat:at.lat,lng:at.lng},
   expiresAt:(window+1)*windowMs,seed:hash(id+':pattern')};
 }
 // Samples the cell with its own stream so terrain never shifts quality, level or timing.
-function habitatSpot(id,row,col,lat,lng,species){
- // Judge each spot at the same 6-decimal precision the signal is published with.
- const h=random(hash(id+':habitat')),round=v=>+v.toFixed(6),spot=(a,b)=>({lat:round(a),lng:round(b),h:habitatAt(round(a),round(b))});
+// Each spot is judged at the same 6-decimal precision the signal is published with.
+function sampleSpots(id,row,col,lat,lng){
+ const h=random(hash(id+':habitat')),round=v=>+v.toFixed(6);
+ const spot=(a,b)=>({lat:round(a),lng:round(b),h:habitatAt(round(a),round(b))});
  const spots=[spot(lat,lng)];
  for(let i=1;i<habitatSamples;i++)spots.push(spot((row+.15+h()*.7)*cellLat,(col+.15+h()*.7)*cellLng));
- if(spots.every(s=>s.h===null))return null;
- const shore=spots.some(s=>isShore(s.h)),open=spots.every(s=>s.h===null||isWater(s.h));
- const odds=shore?shoreChance:open?openWaterChance:chance;
- const can=id=>spots.some(s=>fits(SPECIES[id].habitat,s.h));
- // A land roll on open water becomes a winged or water Kaiku; never a wolf on a lake.
- if(!can(species))species=Object.keys(SPECIES).find(k=>SPECIES[k].habitat!=='land'&&can(k));
- if(!species)return {none:true};
- const fit=spots.filter(s=>fits(SPECIES[species].habitat,s.h)),edge=fit.filter(s=>isShore(s.h));
- const pickShore=edge.length&&h()<shorePreference;
- const location=pickShore?edge[Math.floor(h()*edge.length)]:fit[0];
- return {odds,species,location};
+ return spots;
+}
+function spotFor(id,spots,habitat){
+ const h=random(hash(id+':spot'));
+ const fit=spots.filter(s=>s.h!==null&&fits(habitat,s.h)),edge=fit.filter(s=>isShore(s.h));
+ return edge.length&&h()<shorePreference?edge[Math.floor(h()*edge.length)]:fit[0];
 }
 
 export function occurrencesIn([w,s,e,n],now){

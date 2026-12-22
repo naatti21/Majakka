@@ -1,18 +1,33 @@
-// Majakka World Loop v1.0: pure, replay-safe player progression for the local pilot.
+// Majakka World Loop v1.1: pure, replay-safe player progression for the local pilot.
 // Nodes, links and fields here are PERSONAL pilot state on this device. In the shared
 // world a trusted server commits the same actions atomically (Gate 3).
 import {spendLumen,grantEarnedLumen} from '../../game-rules/wallet.mjs';
 import {distanceKm} from '../../game-rules/geo.mjs';
 import {linkId} from '../../game-rules/identity.mjs';
 import {fieldsClosedByLink} from '../../game-rules/field.mjs';
-import {GAME,TALENTS,MISSIONS,levelOf,kaikuLevelOf} from './config.mjs';
+import {GAME,TALENTS,GIFTS,MISSIONS,levelOf,kaikuLevelOf} from './config.mjs';
 import {occurrence,windowOf} from './ecology.mjs';
-import {SPECIES,RARITY} from './species.mjs';
+import {SPECIES,RARITY,stats} from './species.mjs';
+import {SKIES} from './sky.mjs';
+import {parseRift,replay,forecast,openDuel,playTurn,duelist,RIFT_TIERS,TEAM_SIZE} from './rifts.mjs';
+import {ROUTES,routesFor,readiness,rewardFor,JOURNEY_TEAM,JOURNEY_SLOTS} from './journeys.mjs';
+import {isBright} from './beacon-engine.mjs';
+import {ORDER_REWARD,ordersFor,todayOf} from './orders.mjs';
 
 const TALENT_IDS=TALENTS.map(t=>t.id);
 export function initialGame(){
  return {xp:0,talents:Object.fromEntries(TALENT_IDS.map(t=>[t,0])),kaiku:[],companion:null,guardians:{},
-  essence:{},nodes:{},links:{},fields:{},encounters:{},charges:{count:GAME.remoteCharges,since:0},missions:[],serial:0};
+  essence:{},nodes:{},links:{},fields:{},encounters:{},charges:{count:GAME.remoteCharges,since:0},missions:[],serial:0,
+  shards:0,dex:{},styles:[],rifts:{},journeys:[],daily:{day:0,counts:{},done:[]},cleared:0,tended:{},tends:0};
+}
+// World Loop 1.0 saves keep everything and gain the 1.1 systems. Species already bonded and
+// beacons already lit are entered into the new atlas and levels.
+export function upgradeGame(g){
+ const base=initialGame(),n={...base,...g,talents:{...base.talents,...g?.talents}};
+ n.nodes=Object.fromEntries(Object.entries(g?.nodes??{}).map(([id,v])=>[id,{...v,level:v.level??1}]));
+ n.dex={...n.dex};
+ for(const k of g?.kaiku??[]){const d=n.dex[k.species]??{seen:0,bonded:0};n.dex[k.species]={seen:d.seen+1,bonded:d.bonded+1};}
+ return n;
 }
 const isId=v=>typeof v==='string'&&v.length>0&&v.length<240;
 const isCount=v=>Number.isSafeInteger(v)&&v>=0;
@@ -23,25 +38,43 @@ export function validateGame(g){
   (g.companion===null||g.kaiku.some(k=>k.id===g.companion))&&
   Object.entries(g.guardians??{}).every(([n,k])=>g.nodes[n]&&g.kaiku.some(x=>x.id===k)&&k!==g.companion)&&
   Object.values(g.essence??{}).every(isCount)&&
-  Object.values(g.nodes??{}).every(n=>isPlace(n.location)&&isCount(n.at))&&
+  Object.values(g.nodes??{}).every(n=>isPlace(n.location)&&isCount(n.at)&&[1,2,3].includes(n.level))&&
   Object.values(g.links??{}).every(l=>g.nodes[l.a]&&g.nodes[l.b]&&l.status==='Committed')&&
   typeof g.fields==='object'&&typeof g.encounters==='object'&&isCount(g.charges?.count)&&isCount(g.charges?.since)&&
-  Array.isArray(g.missions)&&g.missions.every(m=>MISSIONS.some(x=>x.id===m));
+  Array.isArray(g.missions)&&g.missions.every(m=>MISSIONS.some(x=>x.id===m))&&
+  isCount(g.shards)&&isCount(g.cleared)&&isCount(g.tends)&&g.tended&&Object.values(g.tended).every(isCount)&&Object.entries(g.dex??{}).every(([id,d])=>SPECIES[id]&&isCount(d.seen)&&isCount(d.bonded))&&
+  Array.isArray(g.styles)&&g.styles.every(isId)&&g.rifts&&Object.values(g.rifts).every(r=>isCount(r.until)&&isCount(r.tries))&&
+  Array.isArray(g.journeys)&&g.journeys.every(j=>isId(j.id)&&ROUTES.some(r=>r.id===j.route)&&isCount(j.start)&&Array.isArray(j.kaiku)&&
+   j.kaiku.every(id=>g.kaiku.some(k=>k.id===id)&&id!==g.companion&&!Object.values(g.guardians).includes(id)))&&
+  isCount(g.daily?.day)&&g.daily.counts&&Object.values(g.daily.counts).every(isCount)&&Array.isArray(g.daily.done);
  if(!ok)throw Error('Unrecognized game record. Saved data was preserved.');
  return g;
 }
 
 export const level=g=>levelOf(g.xp);
 export const talentPoints=g=>level(g)-1-TALENT_IDS.reduce((s,t)=>s+g.talents[t],0);
-export const linkRange=g=>GAME.linkRangeKm+g.talents.weaving*GAME.weavingRangeKm;
-export const maxCharges=g=>GAME.remoteCharges+g.talents.veilcraft;
-export const resonanceArc=(g,speciesId)=>RARITY[SPECIES[speciesId].rarity].arc+g.talents.tracking*8;
+// Beacon gifts: levels of awakened beacons in one family, capped, times the family's step.
+export const giftLevels=(g,family)=>Math.min(GAME.giftCap,Object.values(g.nodes).reduce((s,n)=>s+(n.type===family?n.level:0),0));
+export const gift=(g,family)=>giftLevels(g,family)*GIFTS[family].per;
+export const linkRange=g=>GAME.linkRangeKm+g.talents.weaving*GAME.weavingRangeKm+gift(g,'Relay');
+export const maxCharges=g=>GAME.remoteCharges+g.talents.veilcraft+Math.floor(gift(g,'Observer'));
+export const resonanceArc=(g,speciesId,sky='clear')=>RARITY[SPECIES[speciesId].rarity].arc+g.talents.tracking*8+gift(g,'Prism')+(SKIES[sky]?.arc??0);
+// How forgiving the echo, trace and approach rounds are (1 = a common Kaiku without talents).
+export const encounterEase=(g,speciesId)=>RARITY[SPECIES[speciesId].rarity].ease*(1+.12*g.talents.stillness);
+export const duelPerks=g=>({light:g.talents.warding*7+gift(g,'Commons'),damage:1+.08*g.talents.gloomcraft});
+export const statsOf=k=>stats(k.species,k.quality,kaikuLevel(k),k.form);
+export const teamOf=(g,ids)=>ids.map(id=>g.kaiku.find(k=>k.id===id)).filter(Boolean);
+export const journeyOf=(g,id)=>g.journeys.find(j=>j.kaiku.includes(id))??null;
+export const freeForJourney=g=>g.kaiku.filter(k=>k.id!==g.companion&&!Object.values(g.guardians).includes(k.id)&&!journeyOf(g,k.id));
+export const journeyBonus=g=>1+.15*g.talents.kinship+gift(g,'Grove')/100;
+export function ordersView(g,now){const d=todayOf(g,now);return ordersFor(now).map(o=>({...o,count:Math.min(o.goal,d.counts[o.event]??0),done:d.done.includes(o.id)}));}
 export function charges(g,now){
  const max=maxCharges(g),c=g.charges;
  if(c.count>=max)return {count:max,next:null};
  const gained=Math.floor(Math.max(0,now-c.since)/GAME.remoteRechargeMs),count=Math.min(max,c.count+gained);
  return {count,next:count>=max?null:c.since+(gained+1)*GAME.remoteRechargeMs};
 }
+export const tendRest=(g,id,now)=>Math.max(0,(g.tended[id]??-Infinity)+GAME.tendMs-now);
 export const kaikuLevel=k=>kaikuLevelOf(k.xp)+k.base-1;
 const km=(a,b)=>distanceKm({latitude:a.lat,longitude:a.lng},{latitude:b.lat,longitude:b.lng});
 // Proper segment crossing on a local plane; shared endpoints are allowed.
@@ -61,6 +94,20 @@ function award(s,amount,log){
 function mission(s,id,log){
  const g=s.game;if(g.missions.includes(id))return;
  g.missions.push(id);award(s,GAME.xp.mission,log);log.push({mission:id});
+ shards(s,MISSIONS.find(m=>m.id===id).shards??0,log);
+}
+function shards(s,n,log){if(n){s.game.shards+=n;log.push({shards:n});}}
+// Missions that describe the saved world are checked after every action.
+function checkMissions(s,log){for(const m of MISSIONS)if(m.test&&!s.game.missions.includes(m.id)&&m.test(s.game))mission(s,m.id,log);}
+// Daily orders count events; a finished order pays at once.
+function track(s,events,now,log){
+ const g=s.game,d=structuredClone(todayOf(g,now)),orders=ordersFor(now);g.daily=d;
+ for(const [event,n] of events)d.counts[event]=(d.counts[event]??0)+n;
+ for(const o of orders){
+  if(d.done.includes(o.id)||(d.counts[o.event]??0)<o.goal)continue;
+  d.done.push(o.id);award(s,ORDER_REWARD.xp,log);shards(s,ORDER_REWARD.shards,log);log.push({order:o.title});
+  if(orders.every(x=>d.done.includes(x.id))){shards(s,ORDER_REWARD.allShards,log);log.push({allOrders:true});}
+ }
 }
 const parseOccurrence=id=>{const m=/^kaiku:[^:]+:(-?\d+):(-?\d+):(\d+)$/.exec(id??'');return m&&occurrence(+m[1],+m[2],+m[3]);};
 export function linkCheck(g,a,b){
@@ -80,11 +127,30 @@ export function reduceGame(state,action,now){
  switch(action.kind){
  case 'Awaken':{
   const n=action.node;
-  if(!isId(n?.id)||!isPlace(n.location)||!['walkup','landmark'].includes(n.mode))throw Error('This record cannot be awakened from the map.');
+  if(!isId(n?.id)||!isPlace(n.location)||!['walkup','landmark','field'].includes(n.mode))throw Error('This record cannot be awakened from the map.');
   if(g.nodes[n.id])throw Error('Already awakened.');
-  const pay=spendLumen(s.wallet,GAME.awakenCost);if(!pay.ok)throw Error(`Awakening needs ${GAME.awakenCost} Lumen.`);
-  s.wallet=pay.wallet;g.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type};
-  award(s,GAME.xp.awaken,log);mission(s,'awaken',log);log.push({sound:'attune'});break;
+  // Standing by a beacon lights it for free. From afar it costs Lumen, and wayside lights stay out of reach.
+  if(!action.onSite){
+   if(n.grade==='wayside')throw Error('A wayside light can only be lit on the spot.');
+   const pay=spendLumen(s.wallet,GAME.awakenCost);if(!pay.ok)throw Error(`Awakening needs ${GAME.awakenCost} Lumen.`);
+   s.wallet=pay.wallet;
+  }
+  g.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type,level:1};
+  award(s,Math.round(GAME.xp.awaken*(n.grade==='great'?1.5:n.grade==='wayside'?.7:1)),log);mission(s,'awaken',log);if(action.onSite)mission(s,'onsite',log);log.push({sound:'attune'});break;
+ }
+ case 'Tend':{
+  // player.mjs has already checked a fresh position beside the beacon. Only the time is kept.
+  const id=action.node?.id;if(!g.nodes[id])throw Error('Light this beacon first.');
+  const rest=tendRest(g,id,now);if(rest)throw Error('This beacon is still warm. Come back later.');
+  g.tended[id]=now;g.tends++;
+  const r=grantEarnedLumen(s.wallet,1,now);s.wallet=r.wallet;
+  award(s,GAME.xp.tend,log);log.push({tended:g.nodes[id].name,lumen:r.granted,sound:'attune'});if(isBright(id,now))shards(s,2,log);break;
+ }
+ case 'Raise':{
+  const n=g.nodes[action.node];if(!n)throw Error('Awaken this Node first.');
+  if(n.level>=GAME.beaconMax)throw Error('This beacon already burns at full height.');
+  const cost=GAME.raiseShards[n.level+1];if(g.shards<cost)throw Error(`Raising needs ${cost} shards. Rifts, journeys and orders leave shards.`);
+  g.shards-=cost;n.level++;award(s,GAME.xp.raise,log);log.push({raised:n.level,sound:'field'});break;
  }
  case 'Link':{
   const why=linkCheck(g,action.a,action.b);if(why)throw Error(why);
@@ -107,27 +173,78 @@ export function reduceGame(state,action,now){
    const c=charges(g,now);if(c.count<1)throw Error('No remote listening charges. Walk closer or wait for a recharge.');
    g.charges={count:c.count-1,since:c.count>=maxCharges(g)?now:g.charges.since};
   }
-  g.encounters[o.id]={state:'open',window:windowOf(now)};break;
+  g.encounters[o.id]={state:'open',window:windowOf(now)};
+  g.dex[o.species]={bonded:0,...g.dex[o.species],seen:(g.dex[o.species]?.seen??0)+1};break;
  }
  case 'FinishEncounter':{
   const o=parseOccurrence(action.id),e=g.encounters[action.id];
   if(!o||e?.state!=='open')throw Error('No open encounter.');
   const hits=action.hits;if(!Number.isSafeInteger(hits)||hits<0||hits>GAME.encounter.rounds)throw Error('Invalid encounter result.');
-  if(hits<GAME.encounter.needed){e.state='fled';award(s,GAME.xp.miss,log);log.push({fled:o.species,sound:'error'});break;}
+  // wins: which rounds succeeded, in order. The species decides what each round was.
+  const wins=action.wins??Array.from({length:GAME.encounter.rounds},(_,i)=>i<hits);
+  if(!Array.isArray(wins)||wins.length!==GAME.encounter.rounds||wins.filter(w=>w===true).length!==hits)throw Error('Invalid encounter result.');
+  const modes=SPECIES[o.species].rounds.filter((_,i)=>wins[i]===true),events=modes.map(m=>['mode:'+m,1]);
+  g.styles=[...new Set([...g.styles,...modes])];
+  if(hits<GAME.encounter.needed){e.state='fled';award(s,GAME.xp.miss,log);log.push({fled:o.species,sound:'error'});track(s,events,now,log);break;}
   e.state='bonded';g.serial++;
   const k={id:'kaiku-'+g.serial+'-'+o.id.split(':').slice(2).join('-'),species:o.species,quality:o.quality,base:o.level,xp:0,form:1,caught:now};
   g.kaiku.push(k);if(!g.companion){g.companion=k.id;log.push({companion:k.id});}
-  award(s,GAME.xp.encounter+(hits===GAME.encounter.rounds?GAME.xp.perfect:0),log);
-  mission(s,'bond',log);log.push({bonded:k.id,perfect:hits===GAME.encounter.rounds,sound:'collect'});break;
+  const perfect=hits===GAME.encounter.rounds,first=!g.dex[o.species]?.bonded;
+  g.dex[o.species]={seen:1,...g.dex[o.species],bonded:(g.dex[o.species]?.bonded??0)+1};
+  award(s,Math.round((GAME.xp.encounter+(perfect?GAME.xp.perfect:0))*(SKIES[o.sky]?.xp??1)*(1+gift(g,'Archive')/100)),log);
+  if(first){award(s,GAME.xp.discovery,log);log.push({discovered:o.species});}
+  mission(s,'bond',log);log.push({bonded:k.id,perfect,sound:'collect'});
+  track(s,[['bond',1],...(perfect?[['perfect',1]]:[]),...events],now,log);break;
+ }
+ case 'FinishRift':{
+  const o=parseRift(action.id);
+  if(!o||now>=o.expiresAt)throw Error('This rift has already closed.');
+  if(now<o.expiresAt-2*3600000)throw Error('This rift has not opened yet.');
+  const had=g.rifts[o.id];if(had?.won)throw Error('You already cleared this rift.');
+  const ids=action.team,team=Array.isArray(ids)?teamOf(g,ids):[];
+  if(!team.length||team.length!==ids.length||new Set(ids).size!==ids.length||ids.length>TEAM_SIZE)throw Error('Choose one to three of your Kaiku.');
+  if(ids.some(id=>journeyOf(g,id)))throw Error('A Kaiku on a journey cannot join.');
+  if(!Array.isArray(action.moves))throw Error('Invalid duel.');
+  const fighters=team.map(k=>duelist(k,statsOf(k))),perks=duelPerks(g),d=replay(o,fighters,perks,action.moves);
+  if(!d.result)throw Error('The duel is not finished.');
+  let counters=0,bursts=0,step=openDuel(o,fighters,perks);
+  for(const [slot,move] of action.moves){if(move==='burst')bursts++;else if(forecast(step,slot,move).counter)counters++;step=playTurn(step,slot,move);}
+  const won=d.result==='won',tier=RIFT_TIERS[o.tier];
+  g.rifts[o.id]={won,tries:(had?.tries??0)+1,until:o.expiresAt};
+  if(won){
+   g.cleared++;for(const k of team)k.xp+=Math.round(tier.xp*.4);
+   award(s,tier.xp,log);shards(s,tier.shards+(o.storm?2:0),log);log.push({rift:o.tier,sound:'field'});
+   mission(s,'rift',log);if(new Set(fighters.map(f=>f.element)).size>=3)mission(s,'team',log);if(o.tier===3)mission(s,'abyss',log);
+  }else{if(!had)award(s,GAME.xp.miss,log);log.push({riftLost:true,sound:'error'});}
+  track(s,[...(won?[['rift',1]]:[]),['counter',counters],['burst',bursts]].filter(([,n])=>n),now,log);break;
+ }
+ case 'Depart':{
+  const r=routesFor(now).find(x=>x.id===action.route);if(!r)throw Error('That route is not open today.');
+  if(g.journeys.length>=JOURNEY_SLOTS)throw Error('Two journeys are already under way.');
+  if(g.journeys.some(j=>j.route===r.id))throw Error('Someone is already on that route.');
+  const ids=action.kaiku,free=freeForJourney(g);
+  if(!Array.isArray(ids)||!ids.length||ids.length>JOURNEY_TEAM||new Set(ids).size!==ids.length||!ids.every(id=>free.some(k=>k.id===id)))throw Error('Choose one to three free Kaiku.');
+  g.serial++;g.journeys.push({id:'journey-'+g.serial,route:r.id,start:now,kaiku:[...ids]});log.push({departed:r.name,sound:'attune'});
+  track(s,[['depart',1]],now,log);break;
+ }
+ case 'Return':{
+  const i=g.journeys.findIndex(j=>j.id===action.id);if(i<0)throw Error('Unknown journey.');
+  const j=g.journeys[i],r=ROUTES.find(x=>x.id===j.route);if(now<j.start+r.ms)throw Error('They are still on their way.');
+  const team=teamOf(g,j.kaiku),reward=rewardFor(r,readiness(r,team.map(k=>({species:k.species,stats:statsOf(k)}))),journeyBonus(g));
+  g.journeys.splice(i,1);for(const k of team){k.xp+=reward.xp;g.essence[k.species]=(g.essence[k.species]??0)+reward.essence;}
+  award(s,reward.xp,log);shards(s,reward.shards,log);log.push({returned:r.name,essence:reward.essence,sound:'collect'});
+  mission(s,'journey',log);track(s,[['journey',1]],now,log);break;
  }
  case 'Companion':{
   if(!g.kaiku.some(k=>k.id===action.id))throw Error('Unknown Kaiku.');
+  if(journeyOf(g,action.id))throw Error('This Kaiku is on a journey.');
   for(const [n,k] of Object.entries(g.guardians))if(k===action.id)delete g.guardians[n];
   g.companion=action.id;break;
  }
  case 'Guardian':{
   const k=g.kaiku.find(x=>x.id===action.kaiku);
   if(!k||!g.nodes[action.node])throw Error('Choose a Kaiku and an awakened Node.');
+  if(journeyOf(g,k.id))throw Error('This Kaiku is on a journey.');
   if(k.id===g.companion)throw Error('Your companion travels with you. Choose another Kaiku.');
   for(const [n,id] of Object.entries(g.guardians))if(id===k.id)delete g.guardians[n];
   g.guardians[action.node]=k.id;mission(s,'guardian',log);break;
@@ -135,6 +252,7 @@ export function reduceGame(state,action,now){
  case 'Release':{
   const i=g.kaiku.findIndex(k=>k.id===action.id);
   if(i<0)throw Error('Unknown Kaiku.');if(g.kaiku[i].id===g.companion)throw Error('Choose another companion first.');
+  if(journeyOf(g,action.id))throw Error('This Kaiku is on a journey.');
   const [k]=g.kaiku.splice(i,1);
   for(const [n,id] of Object.entries(g.guardians))if(id===k.id)delete g.guardians[n];
   g.essence[k.species]=(g.essence[k.species]??0)+GAME.essencePerRelease;log.push({essence:k.species});break;
@@ -157,13 +275,17 @@ export function reduceGame(state,action,now){
   // Extra channel Lumen from Guardians still respects the rolling earning cap.
   const bonus=Math.min(GAME.guardianBonusCap,Object.keys(g.guardians).length*GAME.guardianChannelBonus);
   if(bonus){const r=grantEarnedLumen(s.wallet,bonus,now);s.wallet=r.wallet;if(r.granted)log.push({tribute:r.granted});}
+  track(s,[['channel',1]],now,log);
   break;
  }
  default:throw Error('Unsupported game action.');
  }
+ checkMissions(s,log);
  // Faded encounter receipts are no longer needed to prevent a replay.
  const current=windowOf(now);
  for(const [id,e] of Object.entries(g.encounters))if(current-e.window>2)delete g.encounters[id];
+ for(const [id,at] of Object.entries(g.tended))if(now-at>=GAME.tendMs)delete g.tended[id];
+ for(const [id,r] of Object.entries(g.rifts))if(now>r.until)delete g.rifts[id];
  return log;
 }
-export const GAME_ACTIONS=['Awaken','Link','StartEncounter','FinishEncounter','Companion','Guardian','Release','Evolve','Talent','Respec','GuardianTribute'];
+export const GAME_ACTIONS=['Awaken','Tend','Raise','Link','FinishRift','Depart','Return','StartEncounter','FinishEncounter','Companion','Guardian','Release','Evolve','Talent','Respec','GuardianTribute'];

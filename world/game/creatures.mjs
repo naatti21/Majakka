@@ -4,7 +4,8 @@
 // Scene units: 1 = creature height, +z = forward, +y = up.
 // Every animation rotates or scales a part in place: a creature never moves its anchor.
 
-export const CREATURE_IDS=['FLINTAIL','MOSSWAKE','VEILMOTH'];
+import {WILD} from './creatures-wild.mjs';
+export const CREATURE_IDS=['FLINTAIL','MOSSWAKE','VEILMOTH',...Object.keys(WILD)];
 
 export function buildCreature(THREE,id){
  const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -127,7 +128,8 @@ export function buildCreature(THREE,id){
    put(head,ell(.05,.5,.9,.9,10,8),hide,[side*.14,.08,0],[0,0,side*.6]);
   }
   info={height:.82,length:1.15,hover:false,scale:1.08};
- }else{
+ }else if(WILD[id])info=WILD[id]({THREE,root,part,put,ell,limb,tube,sweep,std,glow});
+ else{
   // Duskborn veil moth: velvet body, feathered antennae and four luminous patterned wings.
   const velvet=std(0x4c3f66,{roughness:1}),fuzz=std(0xb9a6d8,{roughness:1}),eye=glow(0xe6d2ff),antenna=std(0xd8c7f2,{roughness:.8});
   const wingTex=wingTexture(THREE);

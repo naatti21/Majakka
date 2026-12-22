@@ -6,6 +6,8 @@
 // or scales parts in place.
 import {buildCreature,CREATURE_IDS} from './creatures.mjs';
 
+// Great places tower over the street, wayside lights are small lanterns.
+const SIZE={great:.94,place:.76,wayside:.52};
 const TOWER_PX=96,KAIKU_PX=46,MAX_KAIKU=48,EARTH=40075016.686;
 
 // Overview (14) to close-up (17.5). Keep the same proportions for
@@ -20,12 +22,12 @@ export function modelScales(zoom,latitude){
 
 export function worldLayer(THREE,glMap,buildBeacon){
  const scene=new THREE.Scene(),camera=new THREE.Camera(),projection=new THREE.Matrix4();
- scene.add(new THREE.HemisphereLight(0xdff4ff,0x22343a,1.9));
+ const ambient=new THREE.HemisphereLight(0xdff4ff,0x22343a,1.9);scene.add(ambient);
  const sun=new THREE.DirectionalLight(0xfff0d6,2.6);sun.position.set(-30,60,35);scene.add(sun);
  const rim=new THREE.DirectionalLight(0x9fdcff,1.7);rim.position.set(25,30,-60);scene.add(rim);
  const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
  let renderer,map,origin=null,raf=0,last=0,disposed=false;
- let data={towers:[],links:[],fields:[],kaiku:[]};
+ let data={towers:[],links:[],fields:[],kaiku:[],rifts:[]};
 
  // ---- shared textures and materials ------------------------------------------------
  const radial=(stops)=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);
@@ -38,6 +40,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
  const ringMat=new THREE.MeshBasicMaterial({map:ringTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
  const poolMat=new THREE.MeshBasicMaterial({map:poolTex,color:0xffcf7a,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.55,toneMapped:false});
  const guardMat=new THREE.MeshBasicMaterial({map:ringTex,color:0x7fe3ef,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
+ const brightMat=new THREE.MeshBasicMaterial({map:ringTex,color:0xffd46b,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
  const dormantLamp=new THREE.MeshStandardMaterial({color:0x2c3438,roughness:.35,metalness:.1});
  const time={value:0};
  const beamMat=new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0xffe2a8)}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
@@ -69,7 +72,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
  }
  const towers=new Map(),towerRoot=new THREE.Group();scene.add(towerRoot);
  function tower(t){
-  const type=String(t.type||'relay').toLowerCase(),key=type+':'+(t.awakened?1:0)+':'+(t.guarded?1:0);
+  const type=String(t.type||'relay').toLowerCase(),key=type+':'+(t.awakened?1:0)+':'+(t.guarded?1:0)+':'+(t.level??1)+':'+(t.grade??'')+(t.bright?'*':'');
   let o=towers.get(t.id);
   if(o&&o.key===key)return o;
   if(o){towerRoot.remove(o.group);towers.delete(t.id);}
@@ -77,12 +80,22 @@ export function worldLayer(THREE,glMap,buildBeacon){
   if(!t.awakened)body.traverse(m=>{if(m.isMesh&&m.material.isMeshBasicMaterial)m.material=dormantLamp;});
   group.add(body);
   const pool=new THREE.Mesh(flat,t.awakened?poolMat:shadowMat);pool.scale.setScalar(p.radius*(t.awakened?7:3.4));pool.position.y=.3;pool.renderOrder=1;group.add(pool);
+  if(t.bright&&!t.awakened){const h=new THREE.Mesh(flat,brightMat);h.scale.setScalar(p.radius*4.6);h.position.y=.4;h.renderOrder=2;group.add(h);}
   let beams=null;
   if(t.awakened){beams=new THREE.Group();beams.position.y=p.lampY;for(const a of [0,Math.PI]){const b=new THREE.Mesh(beamGeo,beamMat);b.rotation.y=a;b.renderOrder=3;beams.add(b);}group.add(beams);}
   if(t.guarded){const g=new THREE.Mesh(flat,guardMat);g.scale.setScalar(p.radius*4.2);g.position.y=.5;g.renderOrder=2;group.add(g);}
-  o={key,group,beams,lampY:p.lampY,phase:(hashOf(t.id)%628)/100};
+  // A raised beacon wears one or two bright crowns and throws a longer light.
+  const crowns=[];
+  if(t.awakened&&t.level>1){
+   for(let i=1;i<t.level;i++){const c=new THREE.Mesh(crownGeo,crownMat);c.scale.setScalar(p.radius*(.72+i*.34));c.position.y=p.lampY+(i===1?0:p.height*.09);c.renderOrder=3;group.add(c);crowns.push(c);}
+   beams.scale.setScalar(1+.28*(t.level-1));pool.scale.multiplyScalar(1+.22*(t.level-1));
+  }
+  o={key,group,beams,crowns,lampY:p.lampY,size:SIZE[t.grade]??.88,phase:(hashOf(t.id)%628)/100};
   towers.set(t.id,o);towerRoot.add(group);return o;
  }
+
+ const crownGeo=new THREE.TorusGeometry(1,.035,6,48).rotateX(Math.PI/2);
+ const crownMat=new THREE.MeshBasicMaterial({color:0xffdf9a,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
 
  // ---- links and fields -------------------------------------------------------------
  const linkRoot=new THREE.Group();scene.add(linkRoot);
@@ -114,6 +127,25 @@ export function worldLayer(THREE,glMap,buildBeacon){
  }
  const tmp=new THREE.Matrix4(),anim=new THREE.Matrix4(),base=new THREE.Matrix4(),q=new THREE.Quaternion(),v=new THREE.Vector3(),s=new THREE.Vector3(),color=new THREE.Color();
 
+ // ---- Gloom rifts ------------------------------------------------------------------
+ const riftRoot=new THREE.Group(),riftGeo=new THREE.IcosahedronGeometry(1,5),shardGeo=new THREE.OctahedronGeometry(.13,0).scale(.6,1.6,.6);scene.add(riftRoot);
+ const shardMat=new THREE.MeshStandardMaterial({color:0x1b1636,roughness:.3,metalness:.4,flatShading:true});
+ const riftVert='uniform float uTime;varying float vRim;varying float vN;void main(){vec3 p=position;float n=sin(p.x*4.+uTime*1.1)*sin(p.y*5.-uTime*.9)*sin(p.z*4.5+uTime*.7);n+=.45*sin(p.x*9.-uTime*1.7+p.y*7.);p*=1.+.17*n;vN=n;vRim=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}';
+ const riftFrag='uniform vec3 uColor;varying float vRim;varying float vN;void main(){float v=smoothstep(.12,.85,vN);float g=smoothstep(-1.,1.,vRim);vec3 c=mix(vec3(.035,.03,.09),vec3(.12,.085,.24),g);c=mix(c,uColor,v*.85);gl_FragColor=vec4(c,1.);}';
+ const riftMats=new Map(),rifts=new Map();
+ function riftMat(color){if(!riftMats.has(color))riftMats.set(color,{body:new THREE.ShaderMaterial({uniforms:{uTime:time,uColor:{value:new THREE.Color(color)}},vertexShader:riftVert,fragmentShader:riftFrag}),
+  pool:new THREE.MeshBasicMaterial({map:poolTex,color,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.75,toneMapped:false}),ring:new THREE.MeshBasicMaterial({map:ringTex,color,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false})});return riftMats.get(color);}
+ function riftModel(r){
+  let o=rifts.get(r.id);if(o)return o;
+  const m=riftMat(r.color),group=new THREE.Group(),core=new THREE.Mesh(riftGeo,m.body),orbit=new THREE.Group();
+  core.scale.set(.42,.5,.42);core.position.y=.82;group.add(core);
+  const dark=new THREE.Mesh(flat,shadowMat);dark.scale.setScalar(2);dark.position.y=.004;dark.renderOrder=1;const pool=new THREE.Mesh(flat,m.pool);pool.scale.setScalar(2.4);pool.position.y=.006;pool.renderOrder=2;
+  const ring=new THREE.Mesh(flat,m.ring);ring.scale.setScalar(1.7);ring.position.y=.01;ring.renderOrder=2;group.add(dark,pool,ring);
+  for(let i=0;i<3+r.tier*2;i++){const a=i/(3+r.tier*2)*Math.PI*2,s=new THREE.Mesh(shardGeo,shardMat);s.position.set(Math.cos(a)*.72,Math.sin(i*2.3)*.22,Math.sin(a)*.72);s.rotation.set(i,i*2,i*.7);orbit.add(s);}
+  orbit.position.y=.78;group.add(orbit);
+  o={group,orbit,tier:r.tier,phase:(hashOf(r.id)%628)/100};rifts.set(r.id,o);riftRoot.add(group);return o;
+ }
+
  // ---- placement --------------------------------------------------------------------
  const posOf=loc=>{const p=glMap.MercatorCoordinate.fromLngLat([loc.lng,loc.lat]),k=origin.meterInMercatorCoordinateUnits();return new THREE.Vector3((p.x-origin.x)/k,0,(p.y-origin.y)/k);};
  const keyOf=loc=>loc.lat.toFixed(6)+','+loc.lng.toFixed(6);
@@ -123,19 +155,23 @@ export function worldLayer(THREE,glMap,buildBeacon){
   const keep=new Set();
   for(const t of data.towers){const o=tower(t);o.group.position.copy(posOf(t.location));o.loc=keyOf(t.location);keep.add(t.id);}
   for(const [id,o] of towers)if(!keep.has(id)){towerRoot.remove(o.group);towers.delete(id);}
+  const open=new Set();
+  for(const r of data.rifts){riftModel(r).group.position.copy(posOf(r.location));open.add(r.id);}
+  for(const [id,o] of rifts)if(!open.has(id)){riftRoot.remove(o.group);rifts.delete(id);}
   for(const k of data.kaiku)k.pos=posOf(k.location);
   for(const sp of new Set(data.kaiku.map(k=>k.species)))rig(sp);
   map.triggerRepaint();
  }
  function lantern(loc,scale){
-  for(const o of towers.values())if(o.loc===keyOf(loc))return o.group.position.clone().setY(o.lampY*scale);
+  for(const o of towers.values())if(o.loc===keyOf(loc))return o.group.position.clone().setY(o.lampY*scale*o.size);
   return posOf(loc).setY(proto('relay').lampY*scale);
  }
 
  function frame(tm){
   const {mpp,towerScale,kScale}=modelScales(map.getZoom(),map.getCenter().lat);
   time.value=tm;
-  for(const o of towers.values()){o.group.scale.setScalar(towerScale);if(o.beams)o.beams.rotation.y=reduced?o.phase:tm*.55+o.phase;}
+  for(const o of towers.values()){o.group.scale.setScalar(towerScale*o.size);if(o.beams)o.beams.rotation.y=reduced?o.phase:tm*.55+o.phase;}
+  for(const o of rifts.values()){o.group.scale.setScalar(kScale*(1.15+o.tier*.22));o.orbit.rotation.y=reduced?o.phase:tm*.5+o.phase;}
   // Light links: a bright core with flowing pulses inside a soft glow sleeve.
   for(const l of linkObjs){
    const A=lantern(l.a,towerScale),B=lantern(l.b,towerScale),d=B.clone().sub(A),len=d.length();
@@ -163,14 +199,14 @@ export function worldLayer(THREE,glMap,buildBeacon){
    for(const d of r.draws)d.mesh.setMatrixAt(i,r.world[d.part]);
    const foot=size*r.c.length*.95;
    shadows.setMatrixAt(n,tmp.compose(v.copy(k.pos).setY(size*.004),q,s.set(foot*.8,1,foot)));
-   rings.setMatrixAt(n,tmp.compose(v.copy(k.pos).setY(size*.006),q,s.set(foot*1.25,1,foot*1.25)));
-   rings.setColorAt(n,color.set(k.color||'#7fe3ef'));
+   rings.setMatrixAt(n,tmp.compose(v.copy(k.pos).setY(size*.006),q,s.setScalar(foot*(k.luminous?1.75:1.25))));
+   rings.setColorAt(n,color.set(k.luminous?'#ffd46b':k.color||'#7fe3ef'));
    n++;
   }
   for(const r of rigs.values())for(const d of r.draws){d.mesh.count=counts.get(r.c.id)??0;d.mesh.instanceMatrix.needsUpdate=true;}
   shadows.count=rings.count=n;shadows.instanceMatrix.needsUpdate=rings.instanceMatrix.needsUpdate=true;if(rings.instanceColor)rings.instanceColor.needsUpdate=true;
  }
- const animated=()=>!reduced&&(data.kaiku.length||towers.size);
+ const animated=()=>!reduced&&(data.kaiku.length||towers.size||rifts.size);
  function loop(now){
   raf=requestAnimationFrame(loop);
   // Pause while a full-screen encounter covers the map: its timing needs the frame budget.
@@ -183,9 +219,14 @@ export function worldLayer(THREE,glMap,buildBeacon){
    map=m;renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
    raf=requestAnimationFrame(loop);place();
   },
+  // Daylight is brighter and dims the additive glow; dusk and dawn warm the key light.
+  setLight(id){
+   const [sky,key,color,beam]={night:[1.9,2.6,0xfff0d6,1],dawn:[2.1,2.9,0xffd0b0,.8],day:[2.7,3.4,0xfff8e8,.55],dusk:[1.9,2.8,0xffb48e,.9]}[id]??[1.9,2.6,0xfff0d6,1];
+   ambient.intensity=sky;sun.intensity=key;sun.color.setHex(color);beamMat.uniforms.uColor.value.setHex(0xffe2a8).multiplyScalar(beam);map?.triggerRepaint();
+  },
   setScene(next){
    const links=JSON.stringify(next.links)+JSON.stringify(next.fields)!==JSON.stringify(data.links)+JSON.stringify(data.fields);
-   data={towers:next.towers??[],links:next.links??[],fields:next.fields??[],kaiku:(next.kaiku??[]).filter(k=>CREATURE_IDS.includes(k.species))};
+   data={towers:next.towers??[],links:next.links??[],fields:next.fields??[],kaiku:(next.kaiku??[]).filter(k=>CREATURE_IDS.includes(k.species)),rifts:next.rifts??[]};
    if(links)rebuildNetwork();
    place();
   },
@@ -202,7 +243,8 @@ export function worldLayer(THREE,glMap,buildBeacon){
    for(const p of protos.values())p.model.dispose();
    scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
    for(const r of rigs.values())for(const p of r.c.parts)for(const m of p.meshes){m.geometry.dispose();m.material.map?.dispose();m.material.dispose();}
-   for(const x of [shadowTex,ringTex,poolTex,flat,beamGeo,linkGeo,beamMat,linkGlow,fieldMat,shadowMat,ringMat,poolMat,guardMat,dormantLamp])x.dispose();
+   for(const m of riftMats.values())for(const x of Object.values(m))x.dispose();
+   for(const x of [riftGeo,shardGeo,shardMat,crownGeo,crownMat,brightMat,shadowTex,ringTex,poolTex,flat,beamGeo,linkGeo,beamMat,linkGlow,fieldMat,shadowMat,ringMat,poolMat,guardMat,dormantLamp])x.dispose();
    for(const l of linkObjs)l.core.material.dispose();for(const f of fieldObjs)f.mesh.geometry.dispose();
    renderer?.dispose();renderer=null;map=null;
   }
