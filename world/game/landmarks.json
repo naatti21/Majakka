@@ -1,6 +1,6 @@
 {
- "version": "landmarks-2026-10-26",
- "notice": "Real OpenStreetMap landmark feature centres from pilot-sites.js. Remote play only: not a claim of pedestrian access or a walking destination.",
+ "version": "landmarks-2026-12-22",
+ "notice": "Real OpenStreetMap landmark feature centres. The first eight come from pilot-sites.js, the rest from the OpenStreetMap API on 2026-12-22. Remote play only: not a claim of pedestrian access or a walking destination.",
  "records": [
   {
    "id": "osm:way/23704451",
@@ -152,6 +152,367 @@
     "url": "https://www.openstreetmap.org/way/1336202931",
     "license": "ODbL-1.0",
     "date": "2026-10-26"
+   }
+  },
+  {
+   "id": "osm:way/1218752643",
+   "name": "Pyynikin näkötorni",
+   "type": "Observer",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49638,
+    "lng": 23.73196
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/1218752643",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/1218752643",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/136098337",
+   "name": "Pispalan haulitorni",
+   "type": "Observer",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50524,
+    "lng": 23.71138
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/136098337",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/136098337",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/572531046",
+   "name": "Hämeensilta",
+   "type": "Relay",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49794,
+    "lng": 23.76381
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/572531046",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/572531046",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:node/1415941855",
+   "name": "Virvatulet",
+   "type": "Prism",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49977,
+    "lng": 23.76458
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "node/1415941855",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/node/1415941855",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/93350227",
+   "name": "Tampereen taidemuseo",
+   "type": "Prism",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49859,
+    "lng": 23.74375
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/93350227",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/93350227",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/88027682",
+   "name": "Tampereen pääkirjasto Metso",
+   "type": "Commons",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49817,
+    "lng": 23.75052
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/88027682",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/88027682",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/93480494",
+   "name": "Tampereen kauppahalli",
+   "type": "Commons",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49694,
+    "lng": 23.75874
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/93480494",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/93480494",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/46361799",
+   "name": "Kalevan kirkko",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49913,
+    "lng": 23.79388
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/46361799",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/46361799",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/92469522",
+   "name": "Näsilinna",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50412,
+    "lng": 23.75265
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/92469522",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/92469522",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/89590977",
+   "name": "Väinö Linnan puisto",
+   "type": "Grove",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50086,
+    "lng": 23.74278
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/89590977",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/89590977",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/100678943",
+   "name": "Tampereen ortodoksinen kirkko",
+   "type": "Archive",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.49525,
+    "lng": 23.77193
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/100678943",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/100678943",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:node/13359877773",
+   "name": "Juhannusyön tähtikartta",
+   "type": "Observer",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.50659,
+    "lng": 23.76612
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "node/13359877773",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/node/13359877773",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/89082685",
+   "name": "Klingendahlin savupiippu",
+   "type": "Relay",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.4918,
+    "lng": 23.75229
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/89082685",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/89082685",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/247920267",
+   "name": "Lokomon höyryvasara",
+   "type": "Commons",
+   "region": "tampere",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.48696,
+    "lng": 23.76679
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/247920267",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/247920267",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/1149977556",
+   "name": "Emäkosken silta",
+   "type": "Relay",
+   "region": "nokia",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.47277,
+    "lng": 23.5055
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/1149977556",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/1149977556",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:node/13321632003",
+   "name": "Nokian pääkirjasto Virta",
+   "type": "Commons",
+   "region": "nokia",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.47792,
+    "lng": 23.50888
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "node/13321632003",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/node/13321632003",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/215399918",
+   "name": "Ruoveden kirkko",
+   "type": "Archive",
+   "region": "ruovesi",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.98529,
+    "lng": 24.07725
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/215399918",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/215399918",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/525220942",
+   "name": "Ruoveden kotiseutumuseo",
+   "type": "Commons",
+   "region": "ruovesi",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.98613,
+    "lng": 24.0659
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/525220942",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/525220942",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
+   }
+  },
+  {
+   "id": "osm:way/191071075",
+   "name": "Runeberginlähde",
+   "type": "Grove",
+   "region": "ruovesi",
+   "mode": "landmark",
+   "location": {
+    "lat": 61.99063,
+    "lng": 24.06644
+   },
+   "source": {
+    "namespace": "osm",
+    "sourceId": "way/191071075",
+    "attribution": "OpenStreetMap contributors",
+    "url": "https://www.openstreetmap.org/way/191071075",
+    "license": "ODbL-1.0",
+    "date": "2026-12-22"
    }
   }
  ]

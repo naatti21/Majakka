@@ -36,3 +36,21 @@ test('Kaiku rigs bake into instanced parts that animate in place',{skip:!existsS
   }
  }
 });
+
+test('model screen sizes grow smoothly towards close-up and stay bounded at high zoom',async()=>{
+ const {modelScales}=await import('../world/game/world3d.mjs');
+ for(const latitude of [0,61.5,73]){
+  let last=[0,0];
+  for(let n=140;n<=220;n++){
+   const {mpp,towerScale,kScale}=modelScales(n/10,latitude);
+   const sizes=[kScale/mpp,towerScale*48/mpp];
+   const expected=n===140?[.54,.62]:n===154?[.684,.732]:n>=175?[.9,.9]:null;
+   sizes.forEach((v,i)=>{
+    assert(v>=last[i]-1e-8);
+    if(n>140)assert(v-last[i]<1);
+    if(expected)assert(Math.abs(v/[46,96][i]-expected[i])<1e-8);
+   });
+   last=sizes;
+  }
+ }
+});

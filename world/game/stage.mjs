@@ -1,0 +1,85 @@
+// Kaiku stage: one small WebGL renderer that serves two jobs. It paints a still portrait of
+// each species once (cards, atlas, lists) and shows the living creature during an encounter.
+// Without WebGL everything falls back to a lettered orb, so the game stays playable.
+import {SPECIES} from './species.mjs';
+const SIZE=224;
+let T,build,renderer,scene,camera,key,rim,live=null,failed=false;
+const rigs=new Map(),cache=new Map();
+export async function initStage(){
+ try{
+  const [{THREE},{buildCreature}]=await Promise.all([import('../three.mjs'),import('./creatures.mjs')]);
+  T=THREE;build=buildCreature;
+  renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
+  renderer.setSize(SIZE,SIZE,false);
+  scene=new T.Scene();camera=new T.PerspectiveCamera(30,1,.1,30);
+  scene.add(new T.HemisphereLight(0xe2f2ff,0x1b2a3a,1.7));
+  key=new T.DirectionalLight(0xfff0d6,2.8);key.position.set(-3,5,4);scene.add(key);
+  rim=new T.DirectionalLight(0xffffff,3.4);rim.position.set(3,3,-5);scene.add(rim);
+ }catch{failed=true;}
+ return !failed;
+}
+function rig(id){
+ if(rigs.has(id))return rigs.get(id);
+ const c=build(T,id),group=new T.Group();
+ const objects=c.parts.map(p=>{const g=new T.Group();for(const m of p.meshes)g.add(new T.Mesh(m.geometry,m.material));g.matrixAutoUpdate=false;group.add(g);return g;});
+ const box=new T.Box3(),r={c,group,objects,world:c.parts.map(()=>new T.Matrix4())};
+ pose(r,1.3);group.updateMatrixWorld(true);box.setFromObject(group);
+ r.center=box.getCenter(new T.Vector3());r.radius=box.getSize(new T.Vector3()).length()/2;
+ rigs.set(id,r);return r;
+}
+let tmp,anim;
+function pose(r,t){
+ tmp??=new T.Matrix4();anim??=new T.Matrix4();
+ r.c.parts.forEach((p,i)=>{
+  if(p.anim)p.anim(t,anim,0);else anim.identity();
+  if(p.parent<0)tmp.copy(p.rest);else tmp.multiplyMatrices(r.world[p.parent],p.rest);
+  r.world[i].multiplyMatrices(tmp,anim);r.objects[i].matrix.copy(r.world[i]);
+ });
+}
+function draw(r,{t,yaw,zoom=1,color}){
+ for(const x of rigs.values())scene.remove(x.group);
+ scene.add(r.group);pose(r,t);r.group.rotation.y=yaw;rim.color.set(color);
+ const d=r.radius*3.75/zoom;
+ camera.position.set(0,r.center.y+d*.16,d);camera.lookAt(0,r.center.y,0);
+ renderer.render(scene,camera);
+}
+// Returns an image URL, or null while no renderer is available.
+export function portrait(id,{silhouette=false}={}){
+ const k=id+(silhouette?':dark':'');
+ if(cache.has(k))return cache.get(k);
+ if(failed||!renderer||live)return null;
+ try{
+  draw(rig(id),{t:1.3,yaw:.62,zoom:1.12,color:SPECIES[id].color});
+  const c=document.createElement('canvas');c.width=c.height=SIZE;const x=c.getContext('2d');
+  x.drawImage(renderer.domElement,0,0,SIZE,SIZE);
+  if(silhouette){x.globalCompositeOperation='source-in';x.fillStyle='#34506a';x.fillRect(0,0,SIZE,SIZE);}
+  const url=c.toDataURL('image/webp',.86);cache.set(k,url);return url;
+ }catch{return null;}
+}
+// A picture for any species: 3D portrait, else a lettered orb in the species colour.
+export function picture(id,className='portrait',options){
+ const sp=SPECIES[id],url=portrait(id,options);
+ const el=document.createElement(url?'img':'div');
+ el.className=className;el.style.setProperty('--tint',options?.silhouette?'#34506a':sp.color);
+ if(url){el.src=url;el.alt=options?.silhouette?'Unknown Kaiku':sp.name;}else{el.classList.add('orbed');el.textContent=options?.silhouette?'?':sp.name[0];}
+ return el;
+}
+// Living creature in an encounter. Returns null when there is no renderer.
+export function openStage(host,id){
+ if(failed||!renderer)return null;
+ const ratio=Math.min(2,devicePixelRatio||1),size=Math.round((host.clientWidth||200)*ratio);
+ let r;try{r=rig(id);}catch{return null;}
+ const canvas=renderer.domElement;renderer.setSize(size,size,false);canvas.className='enc-live';host.append(canvas);
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const state={yaw:.5,zoom:1,shake:0};let raf=0,yaw=.5,zoom=1,last=0;live=state;
+ (function loop(now){
+  raf=requestAnimationFrame(loop);
+  if(now-last<30)return;last=now;
+  yaw+=(state.yaw-yaw)*.12;zoom+=(state.zoom-zoom)*.1;state.shake*=.9;
+  draw(r,{t:reduced?1.3:now/1000,yaw:yaw+Math.sin(now/40)*state.shake*.25,zoom,color:SPECIES[id].color});
+ })(performance.now());
+ return {
+  set(next){Object.assign(state,next);},
+  close(){cancelAnimationFrame(raf);canvas.remove();renderer.setSize(SIZE,SIZE,false);live=null;}
+ };
+}
