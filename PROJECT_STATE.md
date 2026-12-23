@@ -39,7 +39,7 @@ World Loop v1.0 (playable Nodes, shared Kaiku encounters, RPG progression); Worl
 ## Decisions
 
 - Teemu 2026-12-14: no merging of the Codex chain before his phone feedback.
-- Teemu 2026-12-22: Majakka is a location game played outdoors; beacons need an engine and rules. Codi reviews, merges and publishes.
+- Teemu 2026-12-22: Majakka is a location game played outdoors; beacons need an engine and rules. Claude leads and merges, Codi reviews when its limit allows (Teemu 2026-12-23).
 - Kaikut follow terrain: no wolves in lakes; winged and water species may live on water.
 
 ## Next
