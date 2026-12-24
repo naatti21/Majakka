@@ -242,3 +242,4 @@ body:has(>.encounter) :is(#chart,.toast){visibility:hidden}
 .w3d .pin{min-height:0;padding:2px 7px;font-size:10px;line-height:1.5}.w3d .pin::after{content:"";position:absolute;inset:-12px -4px}
 @media(max-height:700px){.gloom-art{max-height:19dvh}.team-pick{max-height:33dvh}.rift-card{gap:7px;padding:14px}}
 .gnode.quiet span{visibility:hidden}
+.world3d{position:absolute;left:0;top:0;pointer-events:none}

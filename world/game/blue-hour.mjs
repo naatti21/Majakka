@@ -3,10 +3,10 @@
 // its wording, place and size; only its colour changes, so it stays readable by day.
 import {solarHour} from './sky.mjs';
 export const PALETTES=Object.freeze({
- night:Object.freeze({land:'#101e34',park:'#17423f',water:'#0b516a',building:'#30445f',edge:'#4a6484',road:'#3d5776',path:'#4f7c86',shore:'#58ddda',text:'#b9cbd6',halo:'#0b1626'}),
- dawn:Object.freeze({land:'#4a4566',park:'#4d6f68',water:'#4f7f9f',building:'#7a6b86',edge:'#9b8a9f',road:'#b795a0',path:'#d8b4a0',shore:'#ffd2b0',text:'#fff0e4',halo:'#33304d'}),
- day:Object.freeze({land:'#4c8579',park:'#5ea467',water:'#2b86ae',building:'#77a199',edge:'#9cc2b4',road:'#c3d4b2',path:'#e6dfae',shore:'#b9f2ec',text:'#ffffff',halo:'#1d4a48'}),
- dusk:Object.freeze({land:'#3a2f56',park:'#3c5a5b',water:'#3a4f86',building:'#66507a',edge:'#836a94',road:'#96708c',path:'#d19a83',shore:'#ff9f8a',text:'#ffe9dc',halo:'#231c3b'})
+ night:Object.freeze({land:'#473f74',park:'#3a7a63',water:'#1785b4',building:'#77608f',edge:'#b98f9b',road:'#f0c48a',path:'#ffd98f',shore:'#7ff0ea',text:'#e6f0f8',halo:'#101b33'}),
+ dawn:Object.freeze({land:'#7a6f96',park:'#6f9c86',water:'#6aa9cc',building:'#a08fb0',edge:'#c7b2cb',road:'#ecc9bd',path:'#ffe0b0',shore:'#ffe3c8',text:'#fff6ec',halo:'#3b3459'}),
+ day:Object.freeze({land:'#79b590',park:'#7cc46c',water:'#36a3cf',building:'#a7cdb2',edge:'#cfe9d3',road:'#f0f2d6',path:'#ffedb0',shore:'#d3fbf4',text:'#ffffff',halo:'#1d4a48'}),
+ dusk:Object.freeze({land:'#6a5185',park:'#5f8a7c',water:'#5a74bd',building:'#8f6d9f',edge:'#b48fbb',road:'#d9a0a8',path:'#ffc48f',shore:'#ffb79f',text:'#fff1e6',halo:'#2b2147'})
 });
 export function lightAt(now,lng){const h=solarHour(now,lng);return h<6||h>=20?'night':h<8?'dawn':h<18?'day':'dusk';}
 export const palette=PALETTES.night;

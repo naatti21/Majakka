@@ -1,90 +1,130 @@
-// Gloom duel screen. All numbers come from rifts.mjs; the chosen moves are handed to the
-// reducer, which replays them. The dark is drawn on one small 2D canvas.
-import {RIFT_TIERS,INTENTS,MOVES,TURNS,TEAM_SIZE,BURST_AT,openDuel,playTurn,forecast,duelist} from './rifts.mjs';
+// Battle screen for beacon guards and Gloom rifts. All numbers come from rifts.mjs; the chosen
+// moves are handed to the reducer, which replays them. The scene is battle3d.mjs, or one small
+// 2D drawing when there is no WebGL.
+import {RIFT_TIERS,INTENTS,MOVES,TURNS,TEAM_SIZE,openDuel,playTurn,forecast,duelist,burstAt,raging,abilityValue,TIMING} from './rifts.mjs';
+import {ABILITIES} from './talents.mjs';
+import {GUARDS} from './guards.mjs';
 import {SPECIES,ELEMENT_COLOR,strongAgainst,affinity} from './species.mjs';
 import {picture} from './stage.mjs';
 import {play} from './feedback.mjs';
+import {icon} from './icons.mjs';
 
-const INTENT_ICON={lash:'⚡',shroud:'◍',drain:'❥'},MOVE_ICON={flare:'✹',pierce:'➶',veil:'❖',burst:'✺'};
+const ANSWER={lash:'veil',shroud:'pierce',drain:'flare'},HEAR=['Late','Clean','Perfect!'];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+const ico=(name,cls)=>{const s=el('span',cls??'i');s.innerHTML=icon(name);return s;};
 const chip=element=>{const c=el('span','elem',element);c.style.setProperty('--c',ELEMENT_COLOR[element]);return c;};
+const RIFT_KIND={1:'murk',2:'thornshade',3:'nightwarden'};
+let scenes=null;
+// roster: [{id,species,level,stats,away}] · returns {team,moves,won} or null when the player leaves.
+export const openRift=({rift,won,...rest})=>openBattle({...rest,done:won,foe:{...rift,kind:RIFT_KIND[rift.tier],name:RIFT_TIERS[rift.tier].name,label:'GLOOM RIFT · TIER '+rift.tier,
+ reward:[['shard',RIFT_TIERS[rift.tier].shards+(rift.storm?2:0)],['star',RIFT_TIERS[rift.tier].xp+' XP'],...(rift.tier>1?[['gear','Gear']]:[])],winText:'The rift closes behind you.'}});
 
-// roster: [{id,species,level,stats,away}] · returns {team,moves} or null when the player leaves.
-export function openRift({host,rift,roster,perks,won,saved}){
+export async function openBattle({host,foe,roster,perks,done,saved,coach=false}){
+ try{scenes??=await import('./battle3d.mjs');}catch{scenes={battleScene:()=>null};}
  return new Promise(resolve=>{
-  const tier=RIFT_TIERS[rift.tier],box=el('div','encounter rift');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',tier.name);
-  const card=el('div','enc-card rift-card');box.append(card);host.append(box);
-  const dark=darkness(rift);let closed=false;
-  const close=value=>{if(closed)return;closed=true;dark.stop();box.remove();resolve(value);};
-  box.onkeydown=e=>{if(e.key==='Escape'&&!card.dataset.busy)close(null);};
-  const able=roster.filter(k=>!k.away),score=k=>(k.stats.sense+k.stats.grace+k.stats.resonance)*affinity(SPECIES[k.species].element,rift.aspect);
+  const box=el('div','encounter rift battle');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',foe.name);box.style.setProperty('--tint',ELEMENT_COLOR[foe.aspect]);
+  host.append(box);let closed=false,scene=null,dark=null,busy=false;
+  const close=value=>{if(closed)return;closed=true;scene?.stop();dark?.stop();box.remove();resolve(value);};
+  box.onkeydown=e=>{if(e.key==='Escape'&&!box.dataset.result)close(null);};
+  const able=roster.filter(k=>!k.away),score=k=>(k.stats.sense+k.stats.grace+k.stats.resonance)*affinity(SPECIES[k.species].element,foe.aspect);
   let team=(saved??[]).filter(id=>able.some(k=>k.id===id)).slice(0,TEAM_SIZE);
-  if(!team.length)team=[...able].sort((a,b)=>score(b)-score(a)).slice(0,TEAM_SIZE).map(k=>k.id);
+  if(team.length<Math.min(TEAM_SIZE,able.length))team=[...able].sort((a,b)=>score(b)-score(a)).slice(0,TEAM_SIZE).map(k=>k.id);
+  const loot=()=>{const r=el('div','loot-row');r.append(...foe.reward.map(([i,t])=>{const x=el('span');x.append(ico(i),String(t));return x;}));return r;};
 
   function prepare(){
-   const head=el('div','rift-head');head.append(el('span','eyeline','GLOOM RIFT · TIER '+rift.tier),el('h2','',tier.name));
-   const info=el('p','enc-meta');info.append('Aspect ',chip(rift.aspect),' · weak to ',chip(strongAgainst(rift.aspect)));
-   const rule=el('p','rift-rule','The Gloom shows what it will do next. Answer Lash with Veil, Shroud with Pierce and Drain with Flare. A Kaiku that just acted is tired, so take turns.');
-   const list=el('div','team-pick'),go=el('button','primary','Enter the rift'),leave=el('button','','Leave'),row=el('div','actions');
+   const card=el('div','enc-card rift-card'),head=el('div','rift-head');head.append(el('span','eyeline',foe.label),el('h2','',foe.name));
+   if(GUARDS[foe.kind]&&foe.level)head.append(el('p','muted',GUARDS[foe.kind].text));
+   dark=darkness(foe);
+   const info=el('p','enc-meta');info.append('Element ',chip(foe.aspect),' · bring ',chip(strongAgainst(foe.aspect)));
+   const rule=el('div','answers');for(const [k,m] of Object.entries(ANSWER)){const x=el('span'),row=el('span','pair');row.append(ico(k),'→',ico(m,'i good'));x.append(row,el('small','',INTENTS[k].name+' → '+MOVES[m].name));rule.append(x);}
+   const list=el('div','team-pick'),go=el('button','primary','Fight'),leave=el('button','','Leave'),row=el('div','actions');
    const paint=()=>{
     list.replaceChildren(...[...able].sort((a,b)=>score(b)-score(a)).map(k=>{
      const b=el('button','pick'),sp=SPECIES[k.species],on=team.includes(k.id);b.setAttribute('aria-pressed',String(on));
-     const a=affinity(sp.element,rift.aspect),name=el('b','',sp.name),meta=el('small','',`Lv ${k.level} · ${sp.element}${a>1?' ▲':a<1?' ▼':''}`);
+     const a=affinity(sp.element,foe.aspect),name=el('b','',sp.name),meta=el('small','',`Lv ${k.level} · ${sp.element}${a>1?' ▲':a<1?' ▼':''}`);
      if(a>1)meta.className='good';if(a<1)meta.className='bad';
      b.append(picture(k.species,'thumb'),name,meta);
      b.onclick=()=>{team=on?team.filter(x=>x!==k.id):team.length<TEAM_SIZE?[...team,k.id]:[...team.slice(1),k.id];paint();};return b;}));
-    go.disabled=!team.length;go.textContent=team.length?`Enter with ${team.length}`:'Choose a Kaiku';
+    go.disabled=!team.length;go.textContent=team.length?`Fight with ${team.length}`:'Choose a Kaiku';
    };
    if(!able.length)list.append(el('p','muted','You need a Kaiku at home. Answer a signal on the map first.'));
-   paint();if(won){go.disabled=true;go.textContent='Already cleared';}
+   paint();if(done){go.disabled=true;go.textContent='Already cleared';}
    go.onclick=()=>fight(team);leave.onclick=()=>close(null);row.append(go,leave);
-   card.replaceChildren(head,dark.canvas,info,rule,el('p','reward',`Reward: ◆ ${tier.shards+(rift.storm?2:0)} shards · ${tier.xp} XP`),list,row);
-   (go.disabled?leave:go).focus({preventScroll:true});
+   card.append(head,dark.canvas,info,rule,el('span','eyeline','YOUR TEAM'),list,loot(),row);
+   box.replaceChildren(card);(go.disabled?leave:go).focus({preventScroll:true});
   }
 
   function fight(ids){
-   const crew=ids.map(id=>roster.find(k=>k.id===id)),moves=[];
-   let d=openDuel(rift,crew.map(k=>duelist(k,k.stats)),perks),slot=0,busy=false;
+   const crew=ids.map(id=>roster.find(k=>k.id===id)),moves=[],names=crew.map(k=>SPECIES[k.species].name);
+   let d=openDuel(foe,crew.map(k=>duelist(k,k.stats)),perks),slot=0;
+   const best=i=>Math.max(...['flare','pierce','veil'].map(m=>{const f=forecast(d,i,m);return f.hit-f.hurt-f.heal;}));
+   const freshest=()=>crew.map((_,i)=>i).filter(i=>crew.length<2||i!==d.last).sort((a,b)=>best(b)-best(a))[0]??0;slot=freshest();
    const bar=(cls,label)=>{const b=el('div','meter '+cls),i=el('i'),t=el('span');b.append(i,t);b.set=(v,max)=>{i.style.width=Math.max(0,100*v/max)+'%';t.textContent=`${label} ${v} / ${max}`;};return b;};
-   const hp=bar('hp','Gloom'),light=bar('light','Your light'),intents=el('div','intents'),log=el('p','duel-log','Pick a Kaiku, then a move.'),crewRow=el('div','crew'),moveRow=el('div','moves'),leave=el('button','ghost','Retreat');
+   const view=el('div','battle-stage'),top=el('div','duel-top'),hp=bar('hp',''),light=bar('light','Your light'),intents=el('div','intents'),log=el('p','duel-log'),crewRow=el('div','crew'),powers=el('div','powers'),moveRow=el('div','moves'),leave=el('button','ghost','Retreat'),panel=el('div','battle-panel'),pop=el('b','pop'),ring=el('button','timing');
+   ring.hidden=true;ring.innerHTML='<i></i><b></b><span>Tap!</span>';ring.setAttribute('aria-label','Tap when the rings meet');
    log.setAttribute('aria-live','polite');leave.onclick=()=>close(null);
-   const arena=el('div','arena'),pop=el('b','pop');arena.append(dark.canvas,pop);
-   const top=el('div','duel-top');top.append(el('b','',tier.name),chip(rift.aspect),leave);
-   card.replaceChildren(top,hp,arena,intents,log,crewRow,light,moveRow);
+   const title=el('div','foe-name');title.append(el('b','',foe.name),el('small','',(foe.level?'Level '+foe.level+' · ':'')+foe.aspect));top.append(title,leave);
+   const hud=el('div','battle-hud');hud.append(top,hp,intents);panel.append(log,crewRow,light,powers,moveRow);
+   box.replaceChildren(view,hud,pop,ring,panel);dark.stop();dark=null;
+   scene=scenes.battleScene(view,{crew:crew.map(k=>k.species),foe,beacon:foe.beacon});
+   if(!scene){dark=darkness(foe);view.append(dark.canvas);}
+   log.textContent=coach?'The Gloom shows what it does next. Pick the glowing answer, then tap when the rings meet.':'Pick a move, then tap when the rings meet.';
    function paint(){
-    hp.set(d.hp,d.maxHp);light.set(d.light,d.maxLight);dark.mood(d.intents[d.turn]??'none',d.hp/d.maxHp);
-    box.dataset.intent=d.intents[d.turn]??'';box.dataset.turn=d.turn;box.dataset.result=d.result??'';
-    intents.replaceChildren(...d.intents.slice(d.turn,d.turn+3).map((n,i)=>{const x=el('div','intent'+(i?'':' now'));x.dataset.kind=n;x.append(el('small','',['Now','Next','Then'][i]),el('b','',INTENT_ICON[n]+' '+INTENTS[n].name));if(!i)x.append(el('small','',INTENTS[n].text));return x;}),
-     Object.assign(el('div','turns'),{textContent:`${TURNS-d.turn} turn${TURNS-d.turn===1?'':'s'} left`}));
+    const now=d.intents[d.turn]??'none',mad=raging(d);
+    hp.set(d.hp,d.maxHp);light.set(d.light,d.maxLight);dark?.mood(now,d.hp/d.maxHp);scene?.mood(now,d.hp/d.maxHp,mad);scene?.select(slot,crew.length>1&&d.perks.rest<40?d.last:null);
+    box.classList.toggle('raging',mad&&!d.result);box.classList.toggle('low',d.light<=d.maxLight*.3);
+    box.dataset.intent=now;box.dataset.turn=d.turn;box.dataset.result=d.result??'';
+    intents.replaceChildren(...d.intents.slice(d.turn,d.turn+3).map((n,i)=>{const x=el('div','intent'+(i?'':' now'));x.dataset.kind=n;const t=el('span');t.append(el('small','',['Now','Next','Then'][i]),el('b','',INTENTS[n].name));x.append(ico(n),t);if(!i)x.append(el('small','what',INTENTS[n].text));return x;}),
+     el('div','turns',`${TURNS-d.turn} turn${TURNS-d.turn===1?'':'s'} left${mad?' · enraged: hits harder':''}`));
     crewRow.replaceChildren(...crew.map((k,i)=>{
-     const b=el('button','fighter'),tired=d.last===i;b.setAttribute('aria-pressed',String(i===slot));if(tired)b.classList.add('tired');
-     b.append(picture(k.species,'thumb'),el('b','',SPECIES[k.species].name),el('small','',tired?'Tired':affinity(SPECIES[k.species].element,rift.aspect)>1?'Strong ▲':affinity(SPECIES[k.species].element,rift.aspect)<1?'Weak ▼':'Ready'));
+     const b=el('button','fighter'),a=affinity(SPECIES[k.species].element,foe.aspect),tired=d.last===i&&crew.length>1&&d.perks.rest<40;b.setAttribute('aria-pressed',String(i===slot));if(tired)b.classList.add('tired');
+     const t=el('span');t.append(el('b','',names[i]),el('small',a>1?'good':a<1?'bad':'',tired?'Tired':a>1?'Strong ▲':a<1?'Weak ▼':'Ready'));b.append(picture(k.species,'thumb'),t);
      b.onclick=()=>{if(busy)return;slot=i;paint();};return b;}));
+    powers.hidden=!d.perks.abilities.length;
+    powers.replaceChildren(...d.perks.abilities.map(id=>{const b=el('button','power'),v=abilityValue(d,id);b.dataset.power=id;b.append(ico(ABILITIES[id].icon),el('b','',ABILITIES[id].name),el('small','',id==='sunlance'?'−'+v:id==='mend'?'+'+v+' light':'skip turn'));
+     b.disabled=busy||d.used.includes(id)||Boolean(d.result);b.title=ABILITIES[id].text;b.onclick=()=>power(id);return b;}));
     moveRow.replaceChildren(...Object.values(MOVES).map(m=>{
      const f=d.result?null:forecast(d,slot,m.id),b=el('button','move '+m.id);b.dataset.move=m.id;
-     b.append(el('b','',MOVE_ICON[m.id]+' '+m.name));
-     if(m.id==='burst'&&f&&!f.ready){b.disabled=true;b.append(el('small','','●'.repeat(d.burst)+'○'.repeat(BURST_AT-d.burst)+' counters charge it'));}
-     else if(f){if(f.counter&&m.id!=='burst')b.classList.add('counter');b.append(el('small','',`−${f.hit}${f.counter?m.id==='burst'?' · ready':' · counters':f.hurt?` · you lose ${f.hurt}`:''}${f.heal?` · it heals ${f.heal}`:''}`));}
+     const t=el('span');t.append(el('b','',m.name));b.append(ico(m.id),t);
+     if(m.id==='burst'){const need=burstAt(d);const p=el('span','pips');p.append(...Array.from({length:need},(_,i)=>el('i',i<d.burst?'on':'')));t.append(f?.ready?el('small','',`−${f.hit} · ready`):p);if(!f?.ready)b.disabled=true;}
+     else if(f){if(f.counter)b.classList.add('counter');t.append(el('small','',`−${f.hit}`));if(f.counter)t.append(el('small','stops','stops it'));if(f.hurt||f.heal)t.append(el('small','bad',f.hurt?`you lose ${f.hurt}`:`it heals ${f.heal}`));}
      b.onclick=()=>act(m.id);if(busy||d.result)b.disabled=true;return b;}));
    }
-   function act(move){
-    if(busy||d.result)return;busy=true;const f=forecast(d,slot,move),intent=d.intents[d.turn],who=SPECIES[crew[slot].species].name;
-    moves.push([slot,move]);d=playTurn(d,slot,move);
-    pop.textContent='−'+f.hit;pop.className='pop';void pop.offsetWidth;pop.classList.add('go');if(f.counter)pop.classList.add('crit');
-    dark.hit(ELEMENT_COLOR[SPECIES[crew[slot].species].element],move==='burst');play(move==='burst'?'burst':f.counter?'hit':'tick');
-    log.textContent=move==='burst'?`${who} calls every beacon at once.`:f.counter?`${who} counters ${INTENTS[intent].name}!`:`${who} strikes, but the ${INTENTS[intent].name.toLowerCase()} lands.`;
-    if(f.hurt)setTimeout(()=>{if(!closed){card.classList.add('hurt');play('dark');setTimeout(()=>card.classList.remove('hurt'),320);}},220);
-    if(crew.length>1&&slot===d.last)slot=crew.map((_,i)=>i).filter(i=>i!==d.last).sort((a,b)=>best(b)-best(a))[0];
-    paint();
-    setTimeout(()=>{if(closed)return;busy=false;if(d.result)end();else paint();},420);
+   // Two rings meet once. The tap decides 0 late, 1 clean or 2 perfect; the move is made either way.
+   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+   const timing=()=>calm?Promise.resolve(1):new Promise(ok=>{
+    const span=720,start=performance.now(),outer=ring.firstChild;let raf=0,over=false;ring.hidden=false;ring.className='timing';ring.lastChild.textContent='Tap!';
+    const gap=()=>1-(performance.now()-start)/span;                 // 1 far apart, 0 together
+    const end=q=>{if(over)return;over=true;cancelAnimationFrame(raf);removeEventListener('pointerdown',tap,true);removeEventListener('keydown',key,true);ring.classList.add('q'+q);ring.lastChild.textContent=HEAR[q];setTimeout(()=>{ring.hidden=true;},260);ok(q);};
+    const judge=()=>{const g=Math.abs(gap());end(g<.09?2:g<.27?1:0);},tap=e=>{e.preventDefault();e.stopPropagation();judge();},key=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();judge();}};
+    setTimeout(()=>{if(!over){addEventListener('pointerdown',tap,true);addEventListener('keydown',key,true);}},60);
+    (function f(){if(closed){end(1);return;}const g=gap();outer.style.transform=`scale(${1+Math.max(-.35,g)*1.7})`;if(g<-.3)return end(0);raf=requestAnimationFrame(f);})();
+   });
+   const number=(text,cls)=>{pop.textContent=text;pop.className='pop';void pop.offsetWidth;pop.classList.add('go',...(cls?[cls]:[]));};
+   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   async function act(move){
+    if(busy||d.result)return;busy=true;const f=forecast(d,slot,move),intent=d.intents[d.turn],who=names[slot],color=ELEMENT_COLOR[SPECIES[crew[slot].species].element],i=slot;paint();
+    const q=await timing();if(closed)return;
+    moves.push([i,move,q]);const after=playTurn(d,i,move,q),hit=Math.max(1,Math.round(f.hit*TIMING[q]));
+    if(scene)await scene.strike(i,{color,power:move==='burst'?2.4:f.counter?1.3+q*.2:.6,burst:move==='burst'});if(closed)return;
+    dark?.hit(color,move==='burst');number('−'+hit,q===2||move==='burst'?'crit':'');play(move==='burst'?'burst':f.counter?'hit':'tick');
+    log.textContent=(q===2?'Perfect! ':'')+(move==='burst'?`${who} calls every beacon at once.`:f.counter?`${who} stops the ${INTENTS[intent].name.toLowerCase()}.`:intent==='hush'?`${who} strikes freely.`:`${who} strikes, but the ${INTENTS[intent].name.toLowerCase()} lands.`);
+    hp.set(after.hp,d.maxHp);
+    if(f.hurt&&after.hp>0){await sleep(200);if(closed)return;scene?.hurt();await sleep(scene?240:60);if(closed)return;play('dark');panel.classList.add('hurt');setTimeout(()=>panel.classList.remove('hurt'),320);}
+    d=after;if(!d.result&&crew.length>1)slot=freshest();
+    paint();await sleep(d.result?500:160);if(closed)return;busy=false;if(d.result)end();else paint();
    }
-   // Suggest the rested Kaiku with the strongest answer to the next intent; the player may switch.
-   const best=i=>{if(d.result)return 0;return Math.max(...['flare','pierce','veil'].map(m=>{const f=forecast(d,i,m);return f.hit-f.hurt-f.heal;}));};
+   function power(id){
+    if(busy||d.result)return;const v=abilityValue(d,id);moves.push(['keeper',id]);d=playTurn(d,'keeper',id);
+    log.textContent=ABILITIES[id].name+'! '+ABILITIES[id].text+'.';play(id==='sunlance'?'burst':'attune');
+    if(id==='sunlance'){scene?.all('#ffe2a0');dark?.hit('#ffe2a0',true);number('−'+v,'crit');}else if(id==='mend'){scene?.heal();number('+'+v,'good');}else number('Silenced','good');
+    slot=d.result?slot:freshest();paint();if(d.result){busy=true;setTimeout(()=>!closed&&end(),600);}
+   }
    function end(){
-    const ok=d.result==='won';card.dataset.busy='1';dark.end(ok);play(ok?'field':'error');
-    const h=el('h2','',ok?'The dark lets go':'The Gloom holds'),p=el('p','enc-help',ok?`Cleared in ${d.turn} turns.`:d.light<=0?'Your light went out. The rift stays open, and it always fights the same way: learn its rhythm and try again.':'It outlasted you. The rift stays open, and it always fights the same way: learn its rhythm and try again.');
-    const done=el('button','primary',ok?`Take ◆ ${tier.shards+(rift.storm?2:0)} and ${tier.xp} XP`:'Continue');done.onclick=()=>close({team:ids,moves});
-    card.replaceChildren(el('span','eyeline',ok?'RIFT CLEARED':'NOT THIS TIME'),h,dark.canvas,p,done);done.focus();
+    const ok=d.result==='won';scene?.end(ok);dark?.end(ok);play(ok?'field':'error');box.classList.add(ok?'won':'lost');
+    const p=el('p','enc-help',ok?foe.winText:(d.light<=0?'Your light went out. ':'It outlasted you. ')+'It always fights the same way: learn its rhythm and try again.');
+    const next=el('button','primary',ok?'Take the reward':'Continue');next.onclick=()=>close({team:ids,moves,won:ok});
+    hud.replaceChildren();panel.replaceChildren(el('span','eyeline',ok?'VICTORY':'NOT THIS TIME'),el('h2','',ok?(foe.beacon?'The light returns':'The dark lets go'):'The Gloom holds'),p,...(ok?[loot()]:[]),next);panel.classList.add('ending');next.focus({preventScroll:true});
    }
    paint();
   }
@@ -92,7 +132,7 @@ export function openRift({host,rift,roster,perks,won,saved}){
  });
 }
 
-// The Gloom: a slow whirl of dark petals with an eye in the colour of its aspect.
+// The Gloom without WebGL: a slow whirl of dark petals with an eye in the colour of its aspect.
 function darkness(rift){
  const canvas=el('canvas','gloom-art');canvas.width=640;canvas.height=360;
  const x=canvas.getContext('2d'),color=ELEMENT_COLOR[rift.aspect],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
