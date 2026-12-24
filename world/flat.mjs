@@ -46,5 +46,5 @@ export function flatMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}){
  const observer=new ResizeObserver(moved);observer.observe(host);
  status('2D local map · central Tampere streets');
  fetch('./data/tampere-streets.geojson').then(r=>r.json()).then(f=>{features=f.features;draw();}).catch(()=>status('2D view · street data unavailable'));
- return {center(lng,lat){x=lng;y=lat;moved();},setNodes(v){nodes=v;draw();},setGame(g){game=g;draw();},gps(v){range.set(v);draw();},dispose(){range.set(null);observer.disconnect();}};
+ return {center(lng,lat){x=lng;y=lat;moved();},fly(lng,lat){x=lng;y=lat;moved();},setNodes(v){nodes=v;draw();},setGame(g){game=g;draw();},gps(v){range.set(v);draw();},dispose(){range.set(null);observer.disconnect();}};
 }

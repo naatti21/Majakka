@@ -2,6 +2,7 @@
 // each species once (cards, atlas, lists) and shows the living creature during an encounter.
 // Without WebGL everything falls back to a lettered orb, so the game stays playable.
 import {SPECIES} from './species.mjs';
+import {buildKeeper} from './keeper3d.mjs';
 const SIZE=224;
 let T,build,renderer,scene,camera,key,rim,live=null,failed=false;
 const rigs=new Map(),cache=new Map();
@@ -56,6 +57,16 @@ export function portrait(id,{silhouette=false}={}){
   const url=c.toDataURL('image/webp',.86);cache.set(k,url);return url;
  }catch{return null;}
 }
+// The Keeper in the colour of the worn cloak, or null without a renderer.
+export function keeperPortrait(cloak){
+ const k='keeper:'+cloak;if(cache.has(k))return cache.get(k);if(failed||!renderer||live)return null;
+ try{
+  for(const x of rigs.values())scene.remove(x.group);
+  const g=buildKeeper(T,{cloak});g.rotation.y=.35;scene.add(g);renderer.setSize(400,480,false);camera.aspect=400/480;camera.updateProjectionMatrix();
+  rim.color.set('#ffb765');camera.position.set(0,.72,2.35);camera.lookAt(0,.52,0);renderer.render(scene,camera);const url=renderer.domElement.toDataURL('image/webp',.9);
+  scene.remove(g);g.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});renderer.setSize(SIZE,SIZE,false);camera.aspect=1;camera.updateProjectionMatrix();cache.set(k,url);return url;
+ }catch{return null;}
+}
 // A picture for any species: 3D portrait, else a lettered orb in the species colour.
 export function picture(id,className='portrait',options){
  const sp=SPECIES[id],url=portrait(id,options);
@@ -63,6 +74,11 @@ export function picture(id,className='portrait',options){
  el.className=className;el.style.setProperty('--tint',options?.silhouette?'#34506a':sp.color);
  if(url){el.src=url;el.alt=options?.silhouette?'Unknown Kaiku':sp.name;}else{el.classList.add('orbed');el.textContent=options?.silhouette?'?':sp.name[0];}
  return el;
+}
+// Lend the renderer to a larger scene (battle3d.mjs). Portraits already painted stay cached.
+export function borrow(){
+ if(failed||!renderer||live)return null;live={};
+ return {THREE:T,build,renderer,release(){renderer.domElement.remove();renderer.domElement.className='';renderer.setPixelRatio(1);renderer.setSize(SIZE,SIZE,false);live=null;}};
 }
 // Living creature in an encounter. Returns null when there is no renderer.
 export function openStage(host,id){

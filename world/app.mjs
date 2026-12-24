@@ -1,21 +1,27 @@
 import {radii} from './game/player-range.mjs';
 import {catalogClient} from './catalog.mjs';
 import {openPlayer,initial,motionSession,validFix,reach,besides,logOf} from './player.mjs';
-import {GAME,TALENTS,GIFTS,MISSIONS,CHAPTERS,xpForLevel} from './game/config.mjs';
+import {GAME,GIFTS,MISSIONS,CHAPTERS,xpForLevel} from './game/config.mjs';
 import {occurrencesIn,windowOf} from './game/ecology.mjs';
 import {SPECIES,SPECIES_IDS,RARITY,ELEMENT_COLOR,power,isLuminous} from './game/species.mjs';
 import {skyAt,isNight,SKIES} from './game/sky.mjs';
 import {lightAt} from './game/blue-hour.mjs';
 import {riftsIn,riftWindow,RIFT_TIERS} from './game/rifts.mjs';
 import {routesFor,readiness,rewardFor,ROUTES,DAY_MS,JOURNEY_TEAM,JOURNEY_SLOTS} from './game/journeys.mjs';
-import {level,talentPoints,charges,maxCharges,linkCheck,linkRange,resonanceArc,encounterEase,kaikuLevel,gift,giftLevels,duelPerks,statsOf,teamOf,freeForJourney,journeyOf,journeyBonus,ordersView,tendable,tendRest} from './game/progress.mjs';
+import {level,talentPoints,charges,litIn,squareOf,STARTERS,maxCharges,linkCheck,linkRange,resonanceArc,encounterEase,kaikuLevel,gift,giftLevels,duelPerks,statsOf,teamOf,freeForJourney,journeyOf,journeyBonus,ordersView,tendable,tendRest} from './game/progress.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
 import {beaconSource,withBeacons,stillKnown} from './game/beacon-source.mjs';
 import {isBright,weekOf} from './game/beacon-engine.mjs';
 import {openEncounter,MODES} from './game/encounter.mjs';
-import {openRift} from './game/duel.mjs';
-import {initStage,picture} from './game/stage.mjs';
+import {openRift,openBattle} from './game/duel.mjs';
+import {guardOf,danger,GUARDS} from './game/guards.mjs';
+import {RARITIES} from './game/gear.mjs';
+import {nextStep,betterGear,canSpend} from './game/quest.mjs';
+import {renderKeeper,openView,cloakColor,itemTile,itemLines} from './game/keeper-panel.mjs';
+import {icon} from './game/icons.mjs';
+import {initStage,picture,keeperPortrait} from './game/stage.mjs';
 import {atmosphere} from './game/atmosphere.mjs';
+import {openingArt} from './game/opening.mjs';
 import {play,soundOn,toggleSound} from './game/feedback.mjs';
 import {flatMap} from './flat.mjs';
 
@@ -25,6 +31,7 @@ let map,records=[],selected=null,fix=null,watch=null,session=0,release,canEarn=f
 let beaconWeek=-1;
 let profile=initial(),transaction,revision=0,landmarks=[],bounds=null,signals=[],rifts=[],shownWindow=-1,shownRifts=-1,sky=SKIES.clear,engine=beaconSource(),field=[];
 const centers={tampere:[23.761,61.499],nokia:[23.51,61.48],ruovesi:[24.06,61.987]};
+for(const i of document.querySelectorAll('[data-icon]'))i.innerHTML=icon(i.dataset.icon);
 const info=t=>{$('response').textContent=t;};
 function sync(){
  $('balance').textContent=profile.wallet.balance;$('shards').textContent=profile.game.shards;
@@ -32,16 +39,18 @@ function sync(){
  $('journal').textContent=profile.studies.length+' field notes · '+profile.visits.length+' nearby surveys';
  $('channel').disabled=!transaction;
  $('detail').hidden=!selected;
- if(!sheet.hidden&&sheet.dataset.view==='world')$('panel-title').textContent=selected?'Location':'World';
+ if(!sheet.hidden&&sheet.dataset.view==='world')$('panel-title').textContent=selected?'Beacon':'Map';
+ $('overview').hidden=Boolean(selected);
  if(!selected)return;
  const awake=Boolean(profile.game.nodes[selected.id]);
- $('family').textContent=selected.type+' · '+(awake?'Awakened':'Dormant');
+ $('family').textContent=selected.type+' · '+(awake?'Awakened':'Dark');
  nodePanel(selected,awake);
  $('name').textContent=selected.name;
  const nearby=reach(fix,selected,Date.now());
  const landmark=['landmark','field','saved'].includes(selected.mode);
  $('reach').textContent=selected.mode==='field'?'Stands on a mapped public path. Check signs and surroundings; maps can be wrong.':selected.mode==='saved'?'You lit this beacon earlier. It keeps burning.':landmark?'Real landmark · remote play. Not a walking destination or access claim.':selected.mode==='remote'?'Regional research only. No verified pedestrian entrance.':
  nearby?'Within survey reach. Check signs and surroundings.':'Nearby survey requires a fresh position within 150 m, including accuracy.';
+ $('survey').hidden=!selected.source;if(selected.source&&!awake&&!guardOf(selected))$('survey').open=true;
  $('source').hidden=$('note-report').hidden=!selected.source;
  if(selected.source){
  const a=document.createElement('a');a.href=selected.source.url;a.textContent=selected.source.attribution+' · '+selected.source.license;
@@ -84,7 +93,7 @@ async function viewport(b0){
   findBeacons(b0,turn);
   const walk=records.filter(n=>n.mode==='walkup');
   $('catalog').textContent=data.areas.length?data.areas.map(r=>r.name).join(' · ')+' · '+walk.length+' mapped · '+data.records.filter(n=>n.mode==='remote').length+' remote':
-    'No catalog coverage in this view. Choose a pilot region or channel Lumen.';
+    'No catalog coverage in this view.';
   if(lm.length)$('catalog').textContent+=' · '+lm.length+' landmark Nodes';
   map?.setNodes(walk);
   const button=n=>{const b=document.createElement('button');b.textContent=n.name;b.onclick=()=>pick(n.id);return b;};
@@ -119,7 +128,7 @@ $('region').onchange=e=>map?.center(...centers[e.target.value]);
 const messages={Channel:'Lumen channel collected.',Movement:'Walking Lumen credited.',NodeAction:'Observation saved to your journal.'};
 async function commit(action){
  if(!transaction){info('Journal unavailable on this browser.');return false;}
- const before=level(profile.game);
+ const before=level(profile.game),quiet=['Free','FinishRift'].includes(action.kind)&&action.won;
  try{
   profile=await transaction(action);sync();
   const log=logOf(profile),xp=log.reduce((t,e)=>t+(e.xp??0),0);
@@ -128,18 +137,21 @@ async function commit(action){
   const found=log.reduce((t,e)=>t+(e.shards??0),0);
   if(xp)parts.push('+'+xp+' XP');if(found)parts.push('◆ +'+found);
   for(const e of log){
-   if(e.mission)parts.push('Mission complete: '+MISSIONS.find(m=>m.id===e.mission).title);
-   if(e.field)parts.push('Resonance field closed!');
+   if(e.mission)parts.push('Quest done: '+MISSIONS.find(m=>m.id===e.mission).title);
+   if(e.field)parts.push('A field of light closes!');
    if(e.discovered)parts.push('New in your atlas: '+SPECIES[e.discovered].name);
    if(e.tended)parts.push(e.tended+' tended'+(e.lumen?' · +1 Lumen':' · Lumen is full for now'));
    if(e.raised)parts.push('Beacon raised to level '+e.raised);
    if(e.order)parts.push('Order done: '+e.order);if(e.allOrders)parts.push('All orders of the day are done');
    if(e.departed)parts.push('Off they go: '+e.departed);if(e.returned)parts.push('Home from '+e.returned+' · +'+e.essence+' essence each');
    if(e.evolved)parts.push('Evolved to Form II');
+   if(e.district)parts.push('District reward '+e.district+' of 3');
+   if(e.companion)parts.push(SPECIES[profile.game.kaiku.find(k=>k.id===e.companion).species].name+' walks with you now');
    if(e.tribute)parts.push('Guardians added +'+e.tribute+' Lumen');
   }
-  if(level(profile.game)>before){parts.push('Level '+level(profile.game)+'! New talent point.');play('level');}
-  const text=parts.filter(Boolean).join(' · ');if(text){info(text);toast(text);}
+  if(level(profile.game)>before){parts.push('Level '+level(profile.game)+'! New talent point.');play('level');$('level-box').classList.remove('up');void $('level-box').offsetWidth;$('level-box').classList.add('up');}
+  const text=parts.filter(Boolean).join(' · ');if(text){info(text);if(!quiet)toast(text);}
+  if(quiet)await showReward(action,log,before);
   return true;
  }catch(e){info(e.message||'Could not save locally.');toast(e.message||'Could not save locally.');play('error');return false;}
 }
@@ -176,13 +188,13 @@ function start(){
   const c=position.coords,p={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Math.floor(position.timestamp)};
   const sample=motion.sample(p,Date.now());
   if(!sample.accepted){clearFix();$('fix').textContent='Waiting for a fresh, accurate walking-speed fix.';return;}
-  fix=p;map?.gps(fix);updateRange(fix);$('locate').hidden=false;
+  fix=p;map?.gps(fix,cloakColor(profile.game));updateRange(fix);$('locate').hidden=false;
   if(first&&map){
    first=false;
    map.center(fix.lng,fix.lat,15.4);
    if(!selected&&sheet.dataset.view==='world')closePanel();
    const r=radii(fix.accuracy);
-   toast('GPS · Free Kaiku '+Math.floor(r.kaiku)+' m · Survey '+Math.floor(r.survey)+' m');
+   toast('You are on the map. Kaiku within '+Math.floor(r.kaiku)+' m are free to meet.');
   }
   $('fix').textContent='GPS active · ±'+Math.ceil(fix.accuracy)+' m'+(canEarn?' · walking Lumen enabled.':' · movement credit paused.');
   if(sample.gain&&canEarn)commit({kind:'Movement',time:p.time,gain:sample.gain});
@@ -217,14 +229,18 @@ function nodePanel(n,awake){
  $('node-game').hidden=!playable;if(!playable)return;
  const links=Object.values(g().links).filter(l=>l.a===n.id||l.b===n.id).length;
  const guard=g().kaiku.find(k=>k.id===g().guardians[n.id]);
- $('node-state').textContent=awake?`Awakened · ${links} link${links===1?'':'s'}${guard?' · Guardian: '+SPECIES[guard.species].name:''}`:'Dormant. Awaken it to light its beacon and anchor links.'+(n.grade==='wayside'?'':' Free if you walk to it.');
+ const guardian=guard?' · Guardian: '+SPECIES[guard.species].name:'';
+ $('node-state').textContent=awake?`Lit · ${links} thread${links===1?'':'s'}${guardian}`:n.grade==='wayside'?'A small light on the path. Nobody guards it, but it can only be lit on the spot.':'';
  const family=GIFTS[n.type],lv=g().nodes[n.id]?.level??0,step=GAME.raiseShards[lv+1];
  $('node-gift').textContent=family?`${n.type} gift: +${family.per}${family.unit} ${family.text} per beacon level.`+(awake?` Level ${lv} of ${GAME.beaconMax}; all ${n.type} beacons now give +${gift(g(),n.type)}${family.unit}${giftLevels(g(),n.type)>=GAME.giftCap?' (full)':''}.`:''):'';
  $('raise').hidden=!awake||!step;if(step){$('raise').textContent=`Raise to level ${lv+1} · ◆ ${step}`;$('raise').disabled=!transaction||g().shards<step;}
  $('awaken').hidden=awake;
+ const foe=awake?null:guardOf(n);$('foe-box').hidden=!foe;
+ if(foe){const how=danger(foe,level(g()));$('foe-box').dataset.danger=how;$('foe-box').style.setProperty('--tone',ELEMENT_COLOR[foe.aspect]);$('foe-name').textContent=foe.name;$('foe-text').textContent=`${foe.aspect} · ${how==='fair'?'a fair fight':how==='hard'?'a hard fight':'far too strong for now'}`;$('foe-level').textContent='Lv '+foe.level;
+  $('foe-loot').replaceChildren(...rewardOf(foe).map(([i,t])=>{const x=document.createElement('span');x.innerHTML=icon(i);x.append(t);return x;}));$('fight').disabled=!transaction;}
  const now=Date.now(),here=besides(fix,n,now),rest=tendRest(g(),n.id,now),bright=isBright(n.id,now);
- $('awaken').textContent=here?'Light it here · free':n.grade==='wayside'?'Walk here to light it':`Awaken from afar · ${GAME.awakenCost} Lumen`;
- $('awaken').disabled=!transaction||!here&&(n.grade==='wayside'||profile.wallet.balance<GAME.awakenCost);
+ $('awaken').textContent=here?'Light it here · free':n.grade==='wayside'?'Walk here to light it':`Light it from afar · ${GAME.awakenCost} Lumen`;
+ $('awaken').classList.toggle('primary',Boolean(here)||!foe);$('awaken').disabled=!transaction||!here&&(n.grade==='wayside'||profile.wallet.balance<GAME.awakenCost);
  $('tend').hidden=!awake||!['field','walkup'].includes(n.mode);$('tend').disabled=!transaction||!here||rest>0;
  $('tend').textContent=rest?'Warm for '+span(rest):here?`Tend · +1 Lumen${bright?' · ◆ 2':''}`:'Walk here to tend it';
  if(!awake&&bright)$('node-state').textContent+=' Burning bright today: tending it leaves ◆ 2.';if(!awake&&n.until)$('node-state').textContent+=` This light moves in ${span(n.until-now)}.`;
@@ -233,14 +249,14 @@ function nodePanel(n,awake){
   const others=Object.entries(g().nodes).filter(([id])=>id!==n.id)
    .map(([id,m])=>({id,d:km(n.location,m.location),why:linkCheck(g(),n.id,id)})).sort((a,b)=>a.d-b.d);
   const keep=$('link-target').value;
-  $('link-target').replaceChildren(...(others.length?others.map(o=>option(o.id,`${nameOf(o.id)} · ${o.d.toFixed(1)} km${o.why?' · ✕':''}`)):[option('','Awaken another Node first')]));
+  $('link-target').replaceChildren(...(others.length?others.map(o=>option(o.id,`${nameOf(o.id)} · ${o.d.toFixed(1)} km${o.why?' · ✕':''}`)):[option('','Light another beacon first')]));
   if(others.some(o=>o.id===keep))$('link-target').value=keep;
   else{const best=others.find(o=>!o.why);if(best)$('link-target').value=best.id;}
   const chosen=others.find(o=>o.id===$('link-target').value);
   $('link-why').textContent=chosen?.why??(others.length?`Range ${linkRange(g())} km. Threads cannot cross.`:'');
   $('link').disabled=!chosen||Boolean(chosen.why)||profile.wallet.balance<GAME.linkCost;
   const spare=g().kaiku.filter(k=>k.id!==g().companion&&!journeyOf(g(),k.id));
-  $('guard-kaiku').replaceChildren(...(spare.length?spare.map(k=>option(k.id,`${SPECIES[k.species].name} · Lv ${kaikuLevel(k)}`)):[option('','Bond a second Kaiku first')]));
+  $('guard-kaiku').replaceChildren(...(spare.length?spare.map(k=>option(k.id,`${SPECIES[k.species].name} · Lv ${kaikuLevel(k)}`)):[option('','Meet a second Kaiku first')]));
   if(guard&&spare.some(k=>k.id===guard.id))$('guard-kaiku').value=guard.id;
   $('guard').disabled=!spare.length;
  }
@@ -252,6 +268,40 @@ function linkCandidates(G){
  return Object.keys(G.nodes).filter(id=>id!==selected.id&&!linkCheck(G,selected.id,id));
 }
 $('awaken').onclick=async()=>{if(selected&&await commit({kind:'Awaken',node:selected,fix}))renderGame();};
+const rewardOf=foe=>[['star',foe.xp+' XP'],['shard',String(foe.shards+0)],['gear',foe.boss?'Fine gear or better':'Gear']].filter(([,t])=>t!=='0');
+const roster=G=>G.kaiku.map(k=>({id:k.id,species:k.species,level:kaikuLevel(k),stats:statsOf(k),away:Boolean(journeyOf(G,k.id))}));
+async function fightFor(n){
+ const foe=guardOf(n),G=g();if(!foe||G.nodes[n.id])return;
+ if(!G.kaiku.length){pickStarter();return;}
+ const type=String(n.type||'relay').toLowerCase();
+ const result=await openBattle({host:document.body,foe:{...foe,beacon:type,label:(foe.boss?'GREAT BEACON':'DARK BEACON')+' · LEVEL '+foe.level,reward:rewardOf(foe),winText:n.name+' burns again.'},roster:roster(G),perks:duelPerks(G),saved:lastTeam,coach:G.freed<2});
+ if(!result)return;lastTeam=result.team;if(result.won){closePanel();map?.fly(n.location.lng,n.location.lat);}
+ await commit({kind:'Free',node:n,fix,...result});
+}
+$('fight').onclick=()=>selected&&fightFor(selected);
+// What a victory gave: one card, one decision (wear it or keep it).
+async function showReward(action,log,before){
+ const G=g(),lv=level(G),item=G.gear.find(i=>i.id===log.find(e=>e.item)?.item),xp=log.reduce((t,e)=>t+(e.xp??0),0),shards=log.reduce((t,e)=>t+(e.shards??0),0),body=$('reward-body'),acts=$('reward-actions');
+ await new Promise(ok=>setTimeout(ok,action.kind==='Free'?1700:200));
+ if(document.querySelector('dialog[open],.encounter'))return;
+ const line=(i,t,c)=>{const p=document.createElement('p');p.className='reward-line '+(c??'');p.innerHTML=icon(i);p.append(t);return p;};
+ $('reward-eye').textContent=action.kind==='Free'?'LIGHT RESTORED':'RIFT CLOSED';$('reward-title').textContent=action.kind==='Free'?action.node.name:'The dark lets go';
+ body.replaceChildren(line('star','+'+xp+' XP'),...(shards?[line('shard','+'+shards+' shards')]:[]));
+ if(lv>before)body.append(line('up',`Level ${lv}! +2 light, +2% damage and a talent point`,'level'));
+ for(const e of log){if(e.mission)body.append(line('tick',MISSIONS.find(m=>m.id===e.mission).title));if(e.district)body.append(line('map',`District reward ${e.district} of 3`));}
+ const done=t=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>$('reward').close();return b;};acts.replaceChildren();
+ if(item){
+  const worn=G.gear.find(i=>i.id===G.worn[item.slot]),box=document.createElement('div'),head=document.createElement('div'),t=document.createElement('div');box.className='item-card drop';box.style.setProperty('--r',RARITIES[item.rarity].color);head.className='item-head';
+  t.innerHTML='<b></b><small></small>';t.children[0].textContent=item.name;t.children[1].textContent=RARITIES[item.rarity].name+' '+item.slot;head.append(itemTile(item),t);box.append(head,itemLines(item,worn));body.append(box);
+  const wear=document.createElement('button');wear.className='primary';wear.textContent='Wear it';wear.onclick=async()=>{$('reward').close();await commit({kind:'Wear',id:item.id});};acts.append(wear,done('Keep in bag'));
+ }else{const b=done('Continue');b.className='primary';acts.append(b);}
+ play(item?.rarity>1||lv>before?'level':'collect');$('reward').showModal();
+}
+function pickStarter(){if(!$('intro').open)$('intro').showModal();}
+function paintStarters(){
+ $('starters').replaceChildren(...STARTERS.map(id=>{const sp=SPECIES[id],b=document.createElement('button');b.style.setProperty('--tint',sp.color);b.append(picture(id,'thumb'));const n=document.createElement('b'),t=document.createElement('small');n.textContent=sp.name;t.textContent={FLINTAIL:'Swift · Aera',MOSSWAKE:'Steady · Verda',RILLTIDE:'Playful · Unda'}[id];b.append(n,t);
+  b.disabled=!transaction;b.onclick=async()=>{b.disabled=true;$('begin').click();if(await commit({kind:'Starter',species:id}))play('level');};return b;}));
+}
 $('tend').onclick=()=>selected&&commit({kind:'Tend',node:selected,fix});
 $('raise').onclick=()=>selected&&commit({kind:'Raise',node:selected.id});
 $('link').onclick=()=>selected&&commit({kind:'Link',a:selected.id,b:$('link-target').value});
@@ -322,8 +372,7 @@ function showRifts(G){
 async function onRift(id){
  const r=rifts.find(x=>x.id===id),G=g();if(!r)return;
  if(Date.now()>=r.expiresAt){refreshSignals();toast('This rift has already closed.');return;}
- const roster=G.kaiku.map(k=>({id:k.id,species:k.species,level:kaikuLevel(k),stats:statsOf(k),away:Boolean(journeyOf(G,k.id))}));
- const result=await openRift({host:document.body,rift:r,roster,perks:duelPerks(G),won:Boolean(G.rifts[r.id]?.won),saved:lastTeam});
+ const result=await openRift({host:document.body,rift:r,roster:roster(G),perks:duelPerks(G),won:Boolean(G.rifts[r.id]?.won),saved:lastTeam});
  if(result){lastTeam=result.team;await commit({kind:'FinishRift',id:r.id,...result});}
 }
 let lastTeam=null;
@@ -332,7 +381,7 @@ $('listen').onclick=()=>{closePanel();showSignals();$('radar').showModal();};
 async function onKaiku(id){
  const o=signals.find(k=>k.id===id);if(!o)return;
  const sp=SPECIES[o.species],near=isNear(o);
- if(g().encounters[o.id]){toast('You already answered this '+sp.name+'. A new signal appears every 20 minutes.');return;}
+ if(g().encounters[o.id]){toast('You already met this '+sp.name+'. A new signal appears every 20 minutes.');return;}
  if(!near&&charges(g(),Date.now()).count<1){toast('No remote listening charges. Walk closer with GPS or wait for a recharge.');return;}
  if(!await commit({kind:'StartEncounter',id:o.id,near}))return;
  const result=await openEncounter({host:document.body,species:sp,arc:resonanceArc(g(),o.species,o.sky),ease:encounterEase(g(),o.species),seed:o.seed,level:o.level,quality:o.quality,sky:SKIES[o.sky]});
@@ -412,7 +461,7 @@ function showMission(G){
  const next=MISSIONS.find(m=>!G.missions.includes(m.id));
  $('mission').hidden=!next;
  if(!next)return;
- $('mission-step').textContent='MISSION  ·  '+G.missions.length+' / '+MISSIONS.length+' COMPLETE';
+ $('mission-step').textContent='QUEST  ·  '+G.missions.length+' / '+MISSIONS.length+' COMPLETE';
  $('mission-title').textContent=next.title;
  $('mission-hint').textContent=next.hint;
  const button=$('focus-node');
@@ -425,7 +474,7 @@ function showMission(G){
    .sort((a,b)=>Number(b.mode==='landmark')-Number(a.mode==='landmark')
      ||km(center,a.location)-km(center,b.location))[0];
  if(!target){
-  $('mission-hint').textContent='Move the map or choose another region to find a Node.';
+  $('mission-hint').textContent='Move the map or choose another region to find a beacon.';
   return;
  }
  if(selected&&['landmark','walkup','field'].includes(selected.mode))return;
@@ -433,30 +482,38 @@ function showMission(G){
  button.textContent='Inspect '+target.name+' →';
  button.onclick=()=>pick(target.id);
 }
+// Every change repaints the HUD and the map. A panel is built only while it is open, so a GPS
+// fix each second or a camera move does not rebuild lists nobody sees.
 function renderGame(){
  const G=g(),lv=level(G),now=Date.now(),lo=xpForLevel(lv),hi=xpForLevel(lv+1);
- $('level').textContent=lv;$('xp-fill').style.width=Math.round(100*(G.xp-lo)/(hi-lo))+'%';
+ $('level').textContent=lv;$('xp-ring').style.strokeDasharray=Math.round(100*(G.xp-lo)/(hi-lo))+' 100';
  $('level-box').title=`${G.xp} XP · next level at ${hi}`;
- $('player-xp').textContent='Level '+lv+' · '+$('level-box').title;
- $('quest').hidden=G.missions.length>=MISSIONS.length;
- showMission(G);
  const ch=charges(G,now),open=signals.filter(o=>!G.encounters[o.id]).length,dark=rifts.filter(r=>!G.rifts[r.id]?.won).length;
  $('listen').disabled=!open&&!dark;
  $('signal-count').textContent=open||'';
- $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in area · remote listening ${ch.count}/${maxCharges(G)}`+(dark?` · ${dark} Gloom rift${dark===1?'':'s'}`:'')+
+ $('signals').textContent=`${open} Kaiku signal${open===1?'':'s'} in view · remote listening ${ch.count}/${maxCharges(G)}`+(dark?` · ${dark} Gloom rift${dark===1?'':'s'}`:'')+
   (ch.next?` · next in ${Math.max(1,Math.ceil((ch.next-now)/60000))} min`:'')+(bounds&&!signals.length?' · zoom in to hear signals':'');
- $('kaiku-count').textContent=G.kaiku.length||'';
- const pts=talentPoints(G);$('talent-dot').textContent=pts>0?pts:'';
+ $('kaiku-count').textContent=G.journeys.some(j=>now>=j.start+ROUTES.find(r=>r.id===j.route).ms)?'!':'';
+ const pts=canSpend(G)?talentPoints(G):0,better=betterGear(G);$('talent-dot').textContent=pts||'';$('keeper-count').textContent=pts||(better?'!':'');$('points-dot').hidden=!pts;$('gear-dot').hidden=!better;
+ $('quest').hidden=ordersView(G,now).every(o=>o.done);
+ const face=keeperPortrait(cloakColor(G));if(face&&$('face').dataset.src!==face){$('face').dataset.src=face;$('face').style.backgroundImage=`url(${face})`;}
+ const target=showNext(G,now);
  // Map overlay
  const shadowed=new Set(records.filter(r=>r.mode==='field').map(r=>r.id));
  // A lit beacon is drawn where it is tended: at the engine's safe spot when that is in view.
  const at=id=>field.find(b=>b.id===id&&shadowed.has(id))?.location??G.nodes[id]?.location;
  const gameNodes=[...landmarks.filter(l=>!shadowed.has(l.id)),...records.filter(r=>['walkup','field'].includes(r.mode)&&r.location),...Object.entries(G.nodes).map(([id,n])=>({id,...n}))].filter((n,i,a)=>a.findIndex(x=>x.id===n.id)===i)
-  .map(n=>({id:n.id,name:n.name,type:n.type,location:at(n.id)??n.location,grade:n.grade,bright:n.mode==='field'&&isBright(n.id,now),awakened:Boolean(G.nodes[n.id]),guarded:Boolean(G.guardians[n.id]),level:G.nodes[n.id]?.level??1}));
+  .map(n=>({id:n.id,name:n.name,type:n.type,location:at(n.id)??n.location,grade:n.grade,guard:G.nodes[n.id]?null:guardMark(n,lv),bright:n.mode==='field'&&isBright(n.id,now),awakened:Boolean(G.nodes[n.id]),guarded:Boolean(G.guardians[n.id]),level:G.nodes[n.id]?.level??1}));
  map?.setGame({nodes:gameNodes.filter(n=>n.awakened||n.grade||landmarks.some(l=>l.id===n.id)),
   links:Object.values(G.links).map(l=>[at(l.a),at(l.b)]),fields:Object.values(G.fields).map(f=>f.nodes.map(at)),
-  kaiku:signals.map(o=>({...o,answered:Boolean(G.encounters[o.id])})),rifts:rifts.map(r=>({...r,won:Boolean(G.rifts[r.id]?.won)})),candidates:linkCandidates(G).map(id=>[at(selected.id),at(id)])});
+  kaiku:signals.map(o=>({...o,answered:Boolean(G.encounters[o.id])})),rifts:rifts.map(r=>({...r,won:Boolean(G.rifts[r.id]?.won)})),candidates:linkCandidates(G).map(id=>[at(selected.id),at(id)]),target:target&&{...target,...(at(target.id)??target.location)&&{lat:(at(target.id)??target.location).lat,lng:(at(target.id)??target.location).lng}}});
  showHere(G,now);
+ if(!sheet.hidden)renderPanel(sheet.dataset.view,G,now);
+}
+function renderPanel(view,G,now){
+ if(view==='world'&&!selected)showDistrict(G);
+ if(view==='talents')renderKeeper($('keeper'),G,commit);
+ if(view==='kaiku'){
  // Kaiku tab
  const comp=G.kaiku.find(k=>k.id===G.companion);
  $('companion').replaceChildren(comp?card(comp,true):Object.assign(document.createElement('p'),{className:'muted',textContent:'No companion yet. Answer a Kaiku signal on the map: your first bond becomes your companion.'}));
@@ -465,14 +522,9 @@ function renderGame(){
  const ess=Object.entries(G.essence).filter(([,v])=>v).map(([s,v])=>`${SPECIES[s].name} ${v}`);
  $('essence').textContent=`Essence: ${ess.length?ess.join(' · '):'none'}. Release spare Kaiku for ${GAME.essencePerRelease} essence; ${GAME.evolveEssence} essence and level ${GAME.evolveLevel} evolve a Kaiku to Form II.`;
  renderAtlas(G);renderJourneys(G,now);
- // Talents
- $('points').textContent=pts+' point'+(pts===1?'':'s');
- $('talents').replaceChildren(...TALENTS.map(t=>{
-  const el=document.createElement('div');el.className='talent';
-  el.innerHTML='<b></b><span class="pips"></span><p></p><button>+1</button>';el.dataset.path=t.path;
-  el.children[0].textContent=t.name;el.querySelector('button').setAttribute('aria-label','Add a point to '+t.name);el.children[1].textContent='●'.repeat(G.talents[t.id])+'○'.repeat(GAME.talentRanks-G.talents[t.id]);
-  el.children[2].textContent=t.effect;const b=el.querySelector('button');b.disabled=pts<1||G.talents[t.id]>=GAME.talentRanks;
-  b.onclick=()=>commit({kind:'Talent',id:t.id});return el;}));
+ }
+ if(view!=='journal')return;
+ showMission(G);
  // Journal
  $('missions').replaceChildren(...CHAPTERS.map((title,c)=>{
   const list=MISSIONS.filter(m=>m.chapter===c),done=list.filter(m=>G.missions.includes(m.id)).length,box=document.createElement('details'),sum=document.createElement('summary'),ol=document.createElement('ol');
@@ -483,7 +535,39 @@ function renderGame(){
  const orders=ordersView(G,now);
  $('orders').replaceChildren(...orders.map(o=>{const el=document.createElement('div');el.className='order'+(o.done?' done':'');el.innerHTML='<b></b><span></span>';el.children[0].textContent=o.title;el.children[1].textContent=o.done?'Done':`${o.count} / ${o.goal}`;return el;}));
  $('orders-note').textContent=`Each order gives 80 XP and ◆ 1, all three ◆ 3 more. New orders in ${span(DAY_MS-now%DAY_MS)}.`;
- $('stats').textContent=`${G.cleared} rifts cleared · ${Object.keys(G.nodes).length} Nodes awakened · ${Object.keys(G.links).length} links · ${Object.keys(G.fields).length} fields · ${G.kaiku.length} Kaiku · ${G.xp} XP`;
+ $('stats').textContent=`${G.freed} guards beaten · ${G.cleared} rifts cleared · ${Object.keys(G.nodes).length} beacons lit · ${Object.keys(G.links).length} threads · ${Object.keys(G.fields).length} fields · ${G.kaiku.length} Kaiku · ${G.xp} XP`;
+}
+const guardCache=new Map();
+function guardMark(n,lv){
+ if(!guardCache.has(n.id+n.grade))guardCache.set(n.id+n.grade,guardOf(n));
+ const f=guardCache.get(n.id+n.grade);return f&&{level:f.level,boss:f.boss,color:ELEMENT_COLOR[f.aspect],danger:danger(f,lv)};
+}
+// One clear step at a time, with a button that goes straight to it.
+let step=null;
+function showNext(G,now){
+ if(!bounds)return null;
+ const [w,s,e,n]=bounds,mid={lng:(w+e)/2,lat:(s+n)/2},seen=p=>p.lng>=w&&p.lng<=e&&p.lat>=s&&p.lat<=n,far=p=>km(mid,p);
+ const beacons=records.filter(r=>r.location&&['field','landmark','walkup'].includes(r.mode)&&!G.nodes[r.id]&&seen(r.location)).map(r=>({id:r.id,name:r.name,location:r.location,guard:guardOf(r),here:besides(fix,r,now),away:far(r.location)})).sort((a,b)=>a.away-b.away);
+ const open=signals.filter(o=>!G.encounters[o.id]&&seen(o.location)).map(o=>({id:o.id,name:o.name,location:o.location,near:isNear(o),away:far(o.location)})).sort((a,b)=>a.away-b.away);
+ step=nextStep(G,{now,beacons,signals:open,lumen:profile.wallet.balance});
+ $('next').hidden=!transaction;$('next').dataset.kind=step.kind;$('next-icon').innerHTML=icon(step.icon);$('next-title').textContent=step.title;$('next-text').textContent=step.text;$('next-go').textContent=step.go;$('next-go').hidden=!step.go;
+ return step.target?{id:step.target.id,location:step.target.location}:null;
+}
+$('next-go').onclick=()=>{
+ const t=step?.target;if(!step)return;
+ if(step.kind==='starter')return pickStarter();
+ if(step.kind==='talent'){openView('trees');return openPanel('talents');}
+ if(step.kind==='gear'||step.kind==='stronger'){openView('gear',betterGear(g())?.id);return openPanel('talents');}
+ if(step.kind==='journey'){openPanel('kaiku');return segment('journeys');}
+ if(!t)return;
+ map?.fly(t.location.lng,t.location.lat);
+ if(step.kind==='kaiku')return onKaiku(t.id);
+ pick(t.id);if(step.kind==='link'){$('link-target').value=t.with;sync();$('link-box').scrollIntoView({block:'center'});}
+};
+function showDistrict(G){
+ const box=$('district');if(!bounds)return;const [w,s,e,n]=bounds,lit=litIn(G,squareOf({lat:(s+n)/2,lng:(w+e)/2})),steps=GAME.districtSteps;
+ box.innerHTML='<b>This district</b><div class="meter light"><i></i><span></span></div><small></small>';box.querySelector('i').style.width=Math.min(100,100*lit/steps[2])+'%';box.querySelector('span').textContent=`${lit} / ${steps[2]} beacons lit`;
+ const next=steps.find(x=>x>lit);box.querySelector('small').textContent=next?`At ${next}: gear, shards and experience.`:'Fully restored. Look for a darker part of town.';
 }
 // On the move: the closest beacon, and the one thing to do when you stand beside it.
 function showHere(G,now){
@@ -496,7 +580,6 @@ function showHere(G,now){
  box.querySelector('small').textContent=here?(lit?'You are here · tend it':'You are here · light it for free'):`Nearest beacon · ${Math.max(10,Math.round(d/10)*10)} m`;
  box.querySelector('b').textContent=r.name;box.onclick=()=>pick(r.id);
 }
-$('respec').onclick=()=>commit({kind:'Respec'});
 for(const b of document.querySelectorAll('[data-seg]'))b.onclick=()=>segment(b.dataset.seg);
 function segment(key){
  for(const b of document.querySelectorAll('[data-seg]'))b.setAttribute('aria-selected',String(b.dataset.seg===key));
@@ -504,11 +587,12 @@ function segment(key){
 }
 segment('team');
 const controls=[...document.querySelectorAll('[data-tab]')];
-const titles={world:'World',journal:'Missions',kaiku:'Kaiku',talents:'Player · Talents'};
+const titles={world:'Map',journal:'Quests',kaiku:'Kaiku',talents:'Keeper'};
+$('level-box').onclick=()=>!sheet.hidden&&sheet.dataset.view==='talents'?closePanel():openPanel('talents');
 function openPanel(key){
  selected=null;
  sheet.hidden=false;
- sheet.dataset.view=key;
+ sheet.dataset.view=key;document.body.classList.add('sheet-open');
  $('panel-title').textContent=titles[key];
  for(const c of controls)c.setAttribute('aria-expanded',String(c.dataset.tab===key));
  for(const p of document.querySelectorAll('[data-panel]'))p.hidden=p.dataset.panel!==key;
@@ -518,7 +602,7 @@ function openPanel(key){
 function closePanel(){
  if(sheet.hidden)return;
  const trigger=controls.find(c=>c.dataset.tab===sheet.dataset.view);
- sheet.hidden=true;
+ sheet.hidden=true;document.body.classList.remove('sheet-open');
  for(const c of controls)c.setAttribute('aria-expanded','false');
  selected=null;
  sync();
@@ -526,7 +610,8 @@ function closePanel(){
 }
 for(const c of controls){
  c.setAttribute('aria-expanded','false');
- c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab?closePanel():openPanel(c.dataset.tab);
+ // With a beacon open, the Map button goes back to the overview before it closes anything.
+ c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab&&!selected?closePanel():openPanel(c.dataset.tab);
 }
 $('wallet').onclick=()=>{openPanel('world');$('channel').focus({preventScroll:true});};
 $('close').onclick=closePanel;
@@ -537,15 +622,17 @@ $('map').addEventListener('pointerdown',e=>{
  if(!e.target.closest('button,a,.maplibregl-ctrl'))closePanel();
 },true);
 $('sound').setAttribute('aria-pressed',String(soundOn()));
-$('sound').onclick=()=>{const on=toggleSound();$('sound').setAttribute('aria-pressed',String(on));$('sound').setAttribute('aria-label',on?'Sound on':'Sound off');};
+const soundText=()=>{const on=soundOn();$('sound').setAttribute('aria-pressed',String(on));$('sound').textContent=on?'Sound on':'Sound off';$('sound').setAttribute('aria-label',$('sound').textContent);};soundText();
+$('sound').onclick=()=>{toggleSound();soundText();};
+const introArt=openingArt($('intro-art'));paintStarters();
 try{if(!localStorage.getItem('majakka-intro-v1'))$('intro').showModal();}catch{}
-$('begin').onclick=()=>{$('intro').close();try{localStorage.setItem('majakka-intro-v1','seen');}catch{}};
+$('begin').onclick=()=>{$('intro').close();introArt.stop();try{localStorage.setItem('majakka-intro-v1','seen');}catch{}};
 try{landmarks=(await (await fetch('./game/landmarks.json')).json()).records.filter(n=>n.id&&n.name&&Number.isFinite(n.location?.lat)&&Number.isFinite(n.location?.lng));}
 catch{info('Landmark Nodes unavailable. Catalog records still work.');}
 sync();
 const args=[$('map'),viewport,pick,text=>{$('map-status').textContent=text;},onKaiku,onRift];
 // Portraits arrive when the small stage is ready; until then cards show lettered orbs.
-initStage().then(ok=>{if(ok)renderGame();});
+initStage().then(ok=>{if(ok){paintStarters();renderGame();}});
 try{map=(await import('./map.mjs')).createMap(...args);}
 catch{map=flatMap(...args);}
-if(validFix(fix,Date.now())){map.gps(fix);map.center(fix.lng,fix.lat,15.4);}
+if(validFix(fix,Date.now())){map.gps(fix,cloakColor(profile.game));map.center(fix.lng,fix.lat,15.4);}

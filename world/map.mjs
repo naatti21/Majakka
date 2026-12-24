@@ -16,8 +16,9 @@ const offline=()=>({version:8,'font-faces':{Inter:[{url:new URL(cdn?'https://unp
  {id:'street-labels',type:'symbol',source:'streets',filter:['has','name'],minzoom:14,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Inter'],'text-size':11,'symbol-spacing':180},paint:{'text-color':'#bac8c8','text-halo-color':'#17292f','text-halo-width':1.5}}
 ]});
 export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}){
- const map=new lib.Map({container:host,style:offline(),center:[23.763,61.4995],zoom:14.3,pitch:42,maxPitch:65,canvasContextAttributes:{antialias:true}});
- if(new URLSearchParams(location.search).has('qa'))globalThis.majakkaMap=map; // browser QA camera control only
+ const map=new lib.Map({container:host,style:offline(),center:[23.763,61.4995],zoom:14.3,pitch:42,maxPitch:65,pixelRatio:Math.min(devicePixelRatio||1,2),fadeDuration:120});
+ const options=new URLSearchParams(location.search);let at=null;
+ if(options.has('qa'))globalThis.majakkaMap=map; // browser QA camera control only
  const range=playerRange(host);
  const paintRange=()=>range.paint(p=>{const {x,y}=map.project(p);return [x,y];});
  map.on('move',paintRange);
@@ -28,7 +29,7 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
   for(const l of map.getStyle()?.layers??[])for(const [k,v] of Object.entries(paintFor(l,light)))map.setPaintProperty(l.id,k,v);
   layer?.setLight?.(light);host.dataset.light=light;
  }
- let nodes=[],layer,online=false,usingLocal=true,disposed=false;
+ let drawnKey='',nodes=[],layer,online=false,usingLocal=true,disposed=false;
  let game={nodes:[],links:[],fields:[],kaiku:[],candidates:[],rifts:[]};
  const pins=new Map(),gpins=new Map(),kpins=new Map(),rpins=new Map();
  const inView=p=>map.getBounds().contains([p.lng,p.lat]);
@@ -45,10 +46,11 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
   for(const n of shown){
    let m=gpins.get(n.id);
    if(!m){const b=document.createElement('button');b.className='gnode';b.onclick=()=>onPick(n.id);
-    b.innerHTML='<i></i><span></span>';b.querySelector('span').textContent=n.name;
+    b.innerHTML='<i></i><span></span><em hidden></em>';b.querySelector('span').textContent=n.name;
     m=new lib.Marker({element:b,anchor:'bottom',offset:layer?[0,20]:[0,0]}).setLngLat([n.location.lng,n.location.lat]).addTo(map);gpins.set(n.id,m);}
    // The engine may move a known landmark to a safe path after its marker exists.
    else m.setLngLat([n.location.lng,n.location.lat]);
+   const mark=m.getElement().querySelector('em');mark.hidden=!n.guard;if(n.guard){mark.textContent=(n.guard.boss?'♛ ':'')+n.guard.level;mark.dataset.danger=n.guard.danger;}
    m.getElement().classList.toggle('awake',n.awakened);m.getElement().dataset.grade=n.grade??'';m.getElement().classList.toggle('bright',Boolean(n.bright));m.getElement().classList.toggle('guarded',Boolean(n.guarded));
   }
   const far=map.getZoom()<15,named=readableNames(shown.filter(n=>!far||n.awakened||!['place','wayside'].includes(n.grade)),l=>map.project([l.lng,l.lat]));
@@ -74,12 +76,14 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
   const near=map.getZoom()>=14.2?nodes.filter(n=>n.location&&inView(n.location)).slice(0,8):[];
   const towers=new Map();
   for(const n of near)towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:false});
-  for(const n of game.nodes)if(inView(n.location))towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:n.awakened,guarded:n.guarded,level:n.level,grade:n.grade,bright:n.bright});
+  for(const n of game.nodes)if(inView(n.location))towers.set(n.id,{id:n.id,type:n.type,location:n.location,awakened:n.awakened,guarded:n.guarded,guard:n.guard,level:n.level,grade:n.grade,bright:n.bright});
   // Same capped set as the tap targets in syncGame, so every drawn creature can be tapped.
   const ks=presented.filter(k=>!k.answered);
   // The closest towers to the middle are drawn first; lit beacons always go before dormant ones.
   const c=map.getCenter(),away=t=>Math.hypot((t.location.lng-c.lng)*.48,t.location.lat-c.lat)-(t.awakened?1:0);
-  layer.setScene({towers:[...towers.values()].sort((a,b)=>away(a)-away(b)).slice(0,28),links:game.links,fields:game.fields,kaiku:ks,rifts:(game.rifts??[]).filter(r=>!r.won&&inView(r.location)).slice(0,12)});
+  const next={towers:[...towers.values()].sort((a,b)=>away(a)-away(b)).slice(0,28),links:game.links,fields:game.fields,kaiku:ks,rifts:(game.rifts??[]).filter(r=>!r.won&&inView(r.location)).slice(0,12),target:game.target};
+  // Moving a few metres or a clock tick changes nothing on screen: skip the work.
+  const center=map.getCenter(),k=JSON.stringify([next,center.lng,center.lat]);if(k===drawnKey)return;drawnKey=k;layer.setScene(next);
  }
  function sync(){
   if(!map.getSource('nodes')||disposed)return;
@@ -103,8 +107,8 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
   map.addLayer({id:'candidates',type:'line',source:'candidates',paint:{'line-color':'#ffd98a','line-width':2,'line-opacity':.75,'line-dasharray':[2,2]}});
   map.addLayer({id:'links-glow',type:'line',source:'links',paint:{'line-color':'#7fe3ef','line-width':7,'line-opacity':.18,'line-blur':3}});
   map.addLayer({id:'links',type:'line',source:'links',paint:{'line-color':'#c9fbff','line-width':1.6}});
-  try{layer=beaconLayer(lib);map.addLayer(layer);host.classList.add('w3d');for(const [id,o] of [['links-glow',.07],['links',.35]])map.setPaintProperty(id,'line-opacity',o);}catch{layer=null;host.classList.remove('w3d');status('2D map · model rendering unavailable');}
-  relight();sync();syncGame();moved();
+  try{layer??=beaconLayer(lib);map.addLayer(layer);layer.setLight(light);if(at)layer.setKeeper(at);if(options.has('qa'))globalThis.majakkaScene=layer;host.classList.add('w3d');for(const [id,o] of [['links-glow',.07],['links',.35]])map.setPaintProperty(id,'line-opacity',o);}catch{layer=null;host.classList.remove('w3d');status('2D map · model rendering unavailable');}
+  relight();drawnKey='';sync();syncGame();moved();
  }
  function moved(){const b=map.getBounds();onMove([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]);sync();syncGame();}
  map.on('style.load',setup);
@@ -132,8 +136,8 @@ export function createMap(host,onMove,onPick,status,onKaiku=()=>{},onRift=()=>{}
    online=true;usingLocal=false;map.setStyle(twilight(style,light),{diff:false});status('OpenFreeMap · vector map');
   }catch{local();}
  });
- const api={setNodes(list){nodes=list;syncGame();sync();},setLight(id){if(id===light)return;light=id;if(map.getSource('nodes'))relight();},setGame(g){game=g;syncGame();sync();},center(x,y,z=14.3){map.jumpTo({center:[x,y],zoom:z});},
-  gps(p){range.set(p);paintRange();},dispose(){disposed=true;for(const m of [...pins.values(),...gpins.values(),...kpins.values(),...rpins.values()])m.remove();range.set(null);map.remove();}};
+ const api={setNodes(list){nodes=list;syncGame();sync();},setLight(id){if(id===light)return;light=id;if(map.getSource('nodes'))relight();},setGame(g){game=g;syncGame();sync();},center(x,y,z=14.3){map.jumpTo({center:[x,y],zoom:z});},fly(x,y,z=15.6){map.easeTo({center:[x,y],zoom:Math.max(z,map.getZoom()),offset:[0,-60],duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:900});},
+  gps(p,cloak){range.set(p);paintRange();at=p?{lng:p.lng,lat:p.lat,cloak}:null;layer?.setKeeper(at);},dispose(){disposed=true;for(const m of [...pins.values(),...gpins.values(),...kpins.values(),...rpins.values()])m.remove();range.set(null);layer?.dispose();map.remove();}};
  return api;
 }
 

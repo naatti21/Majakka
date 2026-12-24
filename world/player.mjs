@@ -1,7 +1,7 @@
 import '../walk-energy.js';
 import {createWallet,grantEarnedLumen,channelLumen,WALLET_LIMITS} from '../game-rules/wallet.mjs';
 import {distanceKm} from '../game-rules/geo.mjs';
-import {initialGame,upgradeGame,validateGame,reduceGame,GAME_ACTIONS} from './game/progress.mjs';
+import {initialGame,upgradeGame,completeGame,validateGame,reduceGame,GAME_ACTIONS} from './game/progress.mjs';
 import {GAME} from './game/config.mjs';
 const logs=new WeakMap();
 // Feedback (XP, missions, sounds) produced by the action that created this state.
@@ -42,6 +42,8 @@ export function initial(){return {schema:3,wallet:createWallet(),studies:[],visi
 export function migrate(s){
  if(s?.schema===1)return {...s,schema:3,game:initialGame()};
  if(s?.schema===2)return {...s,schema:3,game:upgradeGame(s.game)};
+ // World Loop 1.2 only adds fields: a 1.1 record is completed, never rewritten.
+ if(s?.schema===3&&s.game)return {...s,game:completeGame(s.game)};
  return s;
 }
 export function validate(record){
@@ -78,7 +80,7 @@ export function reduce(state,action,now){
   // A position proves presence here and is dropped: it never reaches the saved record.
   const {fix,...rest}=action;
   if(action.kind==='Tend'&&!besides(fix,action.node,now))throw Error('Stand beside the beacon with a fresh GPS position.');
-  if(action.kind==='Awaken')rest.onSite=besides(fix,action.node,now);
+  if(['Awaken','Free'].includes(action.kind))rest.onSite=besides(fix,action.node,now);
   log.push(...reduceGame(s,rest,now));
  }else throw Error('Unsupported pilot action.');
  return s;

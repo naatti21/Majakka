@@ -1,4 +1,4 @@
-// Majakka World Loop v1.1: pure, replay-safe player progression for the local pilot.
+// Majakka World Loop v1.2: pure, replay-safe player progression for the local pilot.
 // Nodes, links and fields here are PERSONAL pilot state on this device. In the shared
 // world a trusted server commits the same actions atomically (Gate 3).
 import {spendLumen,grantEarnedLumen} from '../../game-rules/wallet.mjs';
@@ -12,13 +12,30 @@ import {SKIES} from './sky.mjs';
 import {parseRift,replay,forecast,openDuel,playTurn,duelist,RIFT_TIERS,TEAM_SIZE} from './rifts.mjs';
 import {ROUTES,routesFor,readiness,rewardFor,JOURNEY_TEAM,JOURNEY_SLOTS} from './journeys.mjs';
 import {isBright} from './beacon-engine.mjs';
+import {TALENT,talentLock,spentPoints} from './talents.mjs';
+import {rollItem,statsOfItem,validItem,scoreOf,temperCost,salvage,SLOTS,BAG,TEMPER_MAX} from './gear.mjs';
+import {guardOf} from './guards.mjs';
+import {hash} from './random.mjs';
+import {tileOf} from './beacon-engine.mjs';
 import {ORDER_REWARD,ordersFor,todayOf} from './orders.mjs';
 
+// Three calm, common companions of different elements.
+export const STARTERS=Object.freeze(['FLINTAIL','MOSSWAKE','RILLTIDE']);
 const TALENT_IDS=TALENTS.map(t=>t.id);
 export function initialGame(){
  return {xp:0,talents:Object.fromEntries(TALENT_IDS.map(t=>[t,0])),kaiku:[],companion:null,guardians:{},
   essence:{},nodes:{},links:{},fields:{},encounters:{},charges:{count:GAME.remoteCharges,since:0},missions:[],serial:0,
-  shards:0,dex:{},styles:[],rifts:{},journeys:[],daily:{day:0,counts:{},done:[]},cleared:0,tended:{},tends:0};
+  shards:0,dex:{},styles:[],rifts:{},journeys:[],daily:{day:0,counts:{},done:[]},cleared:0,tended:{},tends:0,
+  // 1.2: gear, beacons won in battle and rewards already paid for each map square.
+  gear:[],worn:{},freed:0,districts:{}};
+}
+// Saves from 1.1 have the same shape and only miss the newest systems and talents.
+export function completeGame(g){
+ if(!g||typeof g!=='object')return g;
+ const base=initialGame(),n={...g};
+ for(const k of ['gear','worn','freed','districts'])n[k]??=base[k];
+ n.talents={...base.talents,...g.talents};
+ return n;
 }
 // World Loop 1.0 saves keep everything and gain the 1.1 systems. Species already bonded and
 // beacons already lit are entered into the new atlas and levels.
@@ -33,7 +50,7 @@ const isId=v=>typeof v==='string'&&v.length>0&&v.length<240;
 const isCount=v=>Number.isSafeInteger(v)&&v>=0;
 const isPlace=p=>Number.isFinite(p?.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p?.lng)&&Math.abs(p.lng)<=180;
 export function validateGame(g){
- const ok=g&&isCount(g.xp)&&isCount(g.serial)&&TALENT_IDS.every(t=>isCount(g.talents?.[t])&&g.talents[t]<=GAME.talentRanks)&&
+ const ok=g&&isCount(g.xp)&&isCount(g.serial)&&TALENT_IDS.every(t=>isCount(g.talents?.[t])&&g.talents[t]<=TALENT[t].max)&&
   Array.isArray(g.kaiku)&&g.kaiku.every(k=>isId(k.id)&&SPECIES[k.species]&&isCount(k.quality)&&k.quality<16&&isCount(k.base)&&isCount(k.xp)&&[1,2].includes(k.form))&&
   (g.companion===null||g.kaiku.some(k=>k.id===g.companion))&&
   Object.entries(g.guardians??{}).every(([n,k])=>g.nodes[n]&&g.kaiku.some(x=>x.id===k)&&k!==g.companion)&&
@@ -46,27 +63,43 @@ export function validateGame(g){
   Array.isArray(g.styles)&&g.styles.every(isId)&&g.rifts&&Object.values(g.rifts).every(r=>isCount(r.until)&&isCount(r.tries))&&
   Array.isArray(g.journeys)&&g.journeys.every(j=>isId(j.id)&&ROUTES.some(r=>r.id===j.route)&&isCount(j.start)&&Array.isArray(j.kaiku)&&
    j.kaiku.every(id=>g.kaiku.some(k=>k.id===id)&&id!==g.companion&&!Object.values(g.guardians).includes(id)))&&
-  isCount(g.daily?.day)&&g.daily.counts&&Object.values(g.daily.counts).every(isCount)&&Array.isArray(g.daily.done);
+  isCount(g.daily?.day)&&g.daily.counts&&Object.values(g.daily.counts).every(isCount)&&Array.isArray(g.daily.done)&&
+  Array.isArray(g.gear)&&g.gear.length<=BAG+4&&g.gear.every(validItem)&&new Set(g.gear.map(i=>i.id)).size===g.gear.length&&g.worn&&Object.entries(g.worn).every(([slot,id])=>SLOTS[slot]&&g.gear.some(i=>i.id===id&&i.slot===slot))&&
+  isCount(g.freed)&&g.districts&&Object.values(g.districts).every(isCount);
  if(!ok)throw Error('Unrecognized game record. Saved data was preserved.');
  return g;
 }
 
 export const level=g=>levelOf(g.xp);
-export const talentPoints=g=>level(g)-1-TALENT_IDS.reduce((s,t)=>s+g.talents[t],0);
+export const talentPoints=g=>level(g)-1-spentPoints(g.talents);
+export const wornItems=g=>Object.values(g.worn).map(id=>g.gear.find(i=>i.id===id)).filter(Boolean);
+// Everything talents and gear add up to, in one flat list of numbers. Every rule reads this.
+export function effectsOf(g){
+ const e={},add=(k,v)=>{e[k]=(e[k]??0)+v;};
+ for(const id of TALENT_IDS)if(g.talents[id])for(const [k,v] of Object.entries(TALENT[id].effect))add(k,v*g.talents[id]);
+ for(const i of wornItems(g))for(const [k,v] of Object.entries(statsOfItem(i)))add(k,v);
+ e.abilities=TALENT_IDS.filter(id=>TALENT[id].ability&&g.talents[id]).map(id=>TALENT[id].ability);
+ return new Proxy(e,{get:(o,k)=>o[k]??0});
+}
 // Beacon gifts: levels of awakened beacons in one family, capped, times the family's step.
 export const giftLevels=(g,family)=>Math.min(GAME.giftCap,Object.values(g.nodes).reduce((s,n)=>s+(n.type===family?n.level:0),0));
 export const gift=(g,family)=>giftLevels(g,family)*GIFTS[family].per;
-export const linkRange=g=>GAME.linkRangeKm+g.talents.weaving*GAME.weavingRangeKm+gift(g,'Relay');
-export const maxCharges=g=>GAME.remoteCharges+g.talents.veilcraft+Math.floor(gift(g,'Observer'));
-export const resonanceArc=(g,speciesId,sky='clear')=>RARITY[SPECIES[speciesId].rarity].arc+g.talents.tracking*8+gift(g,'Prism')+(SKIES[sky]?.arc??0);
+export const linkRange=g=>GAME.linkRangeKm+effectsOf(g).link*GAME.weavingRangeKm+gift(g,'Relay');
+export const maxCharges=g=>GAME.remoteCharges+effectsOf(g).charges+Math.floor(gift(g,'Observer'));
+export const resonanceArc=(g,speciesId,sky='clear')=>RARITY[SPECIES[speciesId].rarity].arc+effectsOf(g).arc+gift(g,'Prism')+(SKIES[sky]?.arc??0);
 // How forgiving the echo, trace and approach rounds are (1 = a common Kaiku without talents).
-export const encounterEase=(g,speciesId)=>RARITY[SPECIES[speciesId].rarity].ease*(1+.12*g.talents.stillness);
-export const duelPerks=g=>({light:g.talents.warding*7+gift(g,'Commons'),damage:1+.08*g.talents.gloomcraft});
+export const encounterEase=(g,speciesId)=>RARITY[SPECIES[speciesId].rarity].ease*(1+effectsOf(g).ease/100);
+export function duelPerks(g){
+ const e=effectsOf(g),up=level(g)-1,fields=Math.min(5,Object.keys(g.fields).length);
+ const perks={light:e.light+gift(g,'Commons')+up*GAME.levelLight,damage:1+(e.damage+up*GAME.levelDamage+e.network*fields)/100,abilities:e.abilities};
+ for(const k of ['counter','guard','burst','weak','stats','rest','fuse','sun','mend','afterglow','harmony','spark','secondwind'])perks[k]=e[k];
+ return perks;
+}
 export const statsOf=k=>stats(k.species,k.quality,kaikuLevel(k),k.form);
 export const teamOf=(g,ids)=>ids.map(id=>g.kaiku.find(k=>k.id===id)).filter(Boolean);
 export const journeyOf=(g,id)=>g.journeys.find(j=>j.kaiku.includes(id))??null;
 export const freeForJourney=g=>g.kaiku.filter(k=>k.id!==g.companion&&!Object.values(g.guardians).includes(k.id)&&!journeyOf(g,k.id));
-export const journeyBonus=g=>1+.15*g.talents.kinship+gift(g,'Grove')/100;
+export const journeyBonus=g=>1+effectsOf(g).journey/100+gift(g,'Grove')/100;
 export function ordersView(g,now){const d=todayOf(g,now);return ordersFor(now).map(o=>({...o,count:Math.min(o.goal,d.counts[o.event]??0),done:d.done.includes(o.id)}));}
 export function charges(g,now){
  const max=maxCharges(g),c=g.charges;
@@ -89,9 +122,9 @@ function crosses(p1,p2,p3,p4){
 }
 
 function award(s,amount,log){
- const g=s.game;g.xp+=amount;
+ const g=s.game,e=effectsOf(g);amount=Math.round(amount*(1+e.xp/100));g.xp+=amount;
  const c=g.kaiku.find(k=>k.id===g.companion);
- if(c)c.xp+=Math.round(amount*GAME.companionShare*(1+.25*g.talents.bonding));
+ if(c)c.xp+=Math.round(amount*GAME.companionShare*(1+e.companion/100));
  log.push({xp:amount});
 }
 function mission(s,id,log){
@@ -102,6 +135,38 @@ function mission(s,id,log){
 function shards(s,n,log){if(n){s.game.shards+=n;log.push({shards:n});}}
 // Missions that describe the saved world are checked after every action.
 function checkMissions(s,log){for(const m of MISSIONS)if(m.test&&!s.game.missions.includes(m.id)&&m.test(s.game))mission(s,m.id,log);}
+// One new item. A full bag turns the weakest spare piece into shards, so nothing blocks a drop.
+function loot(s,source,level,log,least=0){
+ const g=s.game;g.serial++;
+ const item={id:'gear-'+g.serial,...rollItem(hash(source+':'+g.serial),level,{luck:effectsOf(g).find,least})};
+ g.gear.push(item);log.push({item:item.id});
+ if(g.gear.length>BAG){const spare=g.gear.filter(i=>g.worn[i.slot]!==i.id&&i!==item).sort((a,b)=>scoreOf(a)-scoreOf(b))[0];g.gear.splice(g.gear.indexOf(spare),1);shards(s,salvage(spare),log);}
+}
+// Beacons lit in the same public map square (zoom 14) count towards its three rewards.
+export const squareOf=p=>tileOf(p.lat,p.lng).join(':');
+export const litIn=(g,square)=>Object.values(g.nodes).reduce((n,x)=>n+(squareOf(x.location)===square?1:0),0);
+function district(s,location,log){
+ const g=s.game,square=squareOf(location),lit=litIn(g,square),had=g.districts[square]??0,step=GAME.districtSteps.filter(n=>lit>=n).length;
+ for(let i=had+1;i<=step;i++){award(s,GAME.xp.district*i,log);shards(s,i*2,log);loot(s,'district:'+square,level(g)+i,log,i);log.push({district:i,sound:'field'});}
+ if(step>had)g.districts[square]=step;
+}
+function light(s,n,now,lv,log){
+ s.game.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type,level:lv,...walkable(n)};
+ log.push({lit:n.id});
+}
+// The reducer plays the chosen moves again with the player's own Kaiku; the screen cannot claim a win.
+function battle(s,foe,action){
+ const g=s.game,ids=action.team,team=Array.isArray(ids)?teamOf(g,ids):[];
+ if(!team.length||team.length!==ids.length||new Set(ids).size!==ids.length||ids.length>TEAM_SIZE)throw Error('Choose one to three of your Kaiku.');
+ if(ids.some(id=>journeyOf(g,id)))throw Error('A Kaiku on a journey cannot join.');
+ if(!Array.isArray(action.moves))throw Error('Invalid duel.');
+ const fighters=team.map(k=>duelist(k,statsOf(k))),perks=duelPerks(g),d=replay(foe,fighters,perks,action.moves);
+ if(!d.result)throw Error('The duel is not finished.');
+ let counters=0,bursts=0,step=openDuel(foe,fighters,perks);
+ for(const [slot,move,timing] of action.moves){if(move==='burst')bursts++;else if(slot!=='keeper'&&forecast(step,slot,move).counter)counters++;step=playTurn(step,slot,move,timing);}
+ return {won:d.result==='won',team,elements:new Set(fighters.map(f=>f.element)).size,events:[['counter',counters],['burst',bursts]].filter(([,n])=>n)};
+}
+function train(s,team,xp){const more=1+effectsOf(s.game).drill/100;for(const k of team)k.xp+=Math.round(xp*GAME.battleShare*more);}
 // Daily orders count events; a finished order pays at once.
 function track(s,events,now,log){
  const g=s.game,d=structuredClone(todayOf(g,now)),orders=ordersFor(now);g.daily=d;
@@ -139,8 +204,42 @@ export function reduceGame(state,action,now){
    const pay=spendLumen(s.wallet,GAME.awakenCost);if(!pay.ok)throw Error(`Awakening needs ${GAME.awakenCost} Lumen.`);
    s.wallet=pay.wallet;
   }
-  g.nodes[n.id]={location:{lat:n.location.lat,lng:n.location.lng},at:now,name:String(n.name??'').slice(0,120),type:n.type,level:1,...walkable(n)};
-  award(s,Math.round(GAME.xp.awaken*(n.grade==='great'?1.5:n.grade==='wayside'?.7:1)),log);mission(s,'awaken',log);if(action.onSite)mission(s,'onsite',log);log.push({sound:'attune'});break;
+  light(s,n,now,1,log);
+  award(s,Math.round(GAME.xp.awaken*(n.grade==='great'?1.5:n.grade==='wayside'?.7:1)),log);mission(s,'awaken',log);if(action.onSite)mission(s,'onsite',log);district(s,n.location,log);log.push({sound:'attune'});break;
+ }
+ case 'Starter':{
+  // The first Kaiku is a choice. It is offered once, to a Keeper who has none.
+  if(g.kaiku.length||!STARTERS.includes(action.species))throw Error('Your first Kaiku has already chosen you.');
+  g.serial++;const k={id:'kaiku-'+g.serial+'-starter',species:action.species,quality:9,base:1,xp:0,form:1,caught:now};
+  g.kaiku.push(k);g.companion=k.id;g.dex[k.species]={seen:1,bonded:1};log.push({companion:k.id,sound:'collect'});break;
+ }
+ case 'Free':{
+  // Beat the guard and the beacon is yours, wherever you play. On the spot the loot is better.
+  const n=action.node;
+  if(!isId(n?.id)||!isPlace(n.location)||!['walkup','landmark','field'].includes(n.mode))throw Error('This beacon cannot be reached from the map.');
+  if(g.nodes[n.id])throw Error('This beacon is already lit.');
+  const foe=guardOf(n);if(!foe)throw Error('No guard here. Light it on the spot.');
+  const b=battle(s,foe,action);track(s,b.events,now,log);
+  if(!b.won){log.push({freeLost:true,sound:'error'});break;}
+  light(s,n,now,effectsOf(g).lighthouse?2:1,log);g.freed++;train(s,b.team,foe.xp);
+  award(s,foe.xp,log);shards(s,foe.shards,log);loot(s,foe.id,foe.level,log,foe.boss?1+(action.onSite?1:0):action.onSite?1:0);
+  mission(s,'awaken',log);if(action.onSite)mission(s,'onsite',log);if(foe.boss)mission(s,'boss',log);
+  district(s,n.location,log);log.push({freed:n.id,sound:'field'});break;
+ }
+ case 'Wear':{
+  const i=g.gear.find(x=>x.id===action.id);if(!i)throw Error('That piece is not in your bag.');
+  if(g.worn[i.slot]===i.id)delete g.worn[i.slot];else g.worn[i.slot]=i.id;log.push({sound:'attune'});break;
+ }
+ case 'Temper':{
+  const i=g.gear.find(x=>x.id===action.id);if(!i)throw Error('That piece is not in your bag.');
+  if(i.temper>=TEMPER_MAX)throw Error('This piece cannot be tempered further.');
+  const cost=temperCost(i);if(g.shards<cost)throw Error(`Tempering needs ${cost} shards.`);
+  g.shards-=cost;i.temper++;log.push({tempered:i.id,sound:'clear'});break;
+ }
+ case 'Salvage':{
+  const at=g.gear.findIndex(x=>x.id===action.id),i=g.gear[at];if(!i)throw Error('That piece is not in your bag.');
+  if(g.worn[i.slot]===i.id)throw Error('Take it off first.');
+  g.gear.splice(at,1);shards(s,salvage(i),log);break;
  }
  case 'Tend':{
   // player.mjs has already checked a fresh position beside the beacon. Only the time is kept.
@@ -193,7 +292,7 @@ export function reduceGame(state,action,now){
   g.styles=[...new Set([...g.styles,...modes])];
   if(hits<GAME.encounter.needed){e.state='fled';award(s,GAME.xp.miss,log);log.push({fled:o.species,sound:'error'});track(s,events,now,log);break;}
   e.state='bonded';g.serial++;
-  const k={id:'kaiku-'+g.serial+'-'+o.id.split(':').slice(2).join('-'),species:o.species,quality:o.quality,base:o.level,xp:0,form:1,caught:now};
+  const k={id:'kaiku-'+g.serial+'-'+o.id.split(':').slice(2).join('-'),species:o.species,quality:o.quality,base:o.level+effectsOf(g).mentor,xp:0,form:1,caught:now};
   g.kaiku.push(k);if(!g.companion){g.companion=k.id;log.push({companion:k.id});}
   const perfect=hits===GAME.encounter.rounds,first=!g.dex[o.species]?.bonded;
   g.dex[o.species]={seen:1,...g.dex[o.species],bonded:(g.dex[o.species]?.bonded??0)+1};
@@ -207,22 +306,14 @@ export function reduceGame(state,action,now){
   if(!o||now>=o.expiresAt)throw Error('This rift has already closed.');
   if(now<o.expiresAt-2*3600000)throw Error('This rift has not opened yet.');
   const had=g.rifts[o.id];if(had?.won)throw Error('You already cleared this rift.');
-  const ids=action.team,team=Array.isArray(ids)?teamOf(g,ids):[];
-  if(!team.length||team.length!==ids.length||new Set(ids).size!==ids.length||ids.length>TEAM_SIZE)throw Error('Choose one to three of your Kaiku.');
-  if(ids.some(id=>journeyOf(g,id)))throw Error('A Kaiku on a journey cannot join.');
-  if(!Array.isArray(action.moves))throw Error('Invalid duel.');
-  const fighters=team.map(k=>duelist(k,statsOf(k))),perks=duelPerks(g),d=replay(o,fighters,perks,action.moves);
-  if(!d.result)throw Error('The duel is not finished.');
-  let counters=0,bursts=0,step=openDuel(o,fighters,perks);
-  for(const [slot,move] of action.moves){if(move==='burst')bursts++;else if(forecast(step,slot,move).counter)counters++;step=playTurn(step,slot,move);}
-  const won=d.result==='won',tier=RIFT_TIERS[o.tier];
+  const b=battle(s,o,action),won=b.won,tier=RIFT_TIERS[o.tier];
   g.rifts[o.id]={won,tries:(had?.tries??0)+1,until:o.expiresAt};
   if(won){
-   g.cleared++;for(const k of team)k.xp+=Math.round(tier.xp*.4);
-   award(s,tier.xp,log);shards(s,tier.shards+(o.storm?2:0),log);log.push({rift:o.tier,sound:'field'});
-   mission(s,'rift',log);if(new Set(fighters.map(f=>f.element)).size>=3)mission(s,'team',log);if(o.tier===3)mission(s,'abyss',log);
+   g.cleared++;train(s,b.team,tier.xp);
+   award(s,tier.xp,log);shards(s,tier.shards+(o.storm?2:0),log);log.push({rift:o.tier,sound:'field'});if(o.tier>1)loot(s,o.id,o.tier*4,log,o.tier-2);
+   mission(s,'rift',log);if(b.elements>=3)mission(s,'team',log);if(o.tier===3)mission(s,'abyss',log);
   }else{if(!had)award(s,GAME.xp.miss,log);log.push({riftLost:true,sound:'error'});}
-  track(s,[...(won?[['rift',1]]:[]),['counter',counters],['burst',bursts]].filter(([,n])=>n),now,log);break;
+  track(s,[...(won?[['rift',1]]:[]),...b.events],now,log);break;
  }
  case 'Depart':{
   const r=routesFor(now).find(x=>x.id===action.route);if(!r)throw Error('That route is not open today.');
@@ -261,7 +352,7 @@ export function reduceGame(state,action,now){
   if(journeyOf(g,action.id))throw Error('This Kaiku is on a journey.');
   const [k]=g.kaiku.splice(i,1);
   for(const [n,id] of Object.entries(g.guardians))if(id===k.id)delete g.guardians[n];
-  g.essence[k.species]=(g.essence[k.species]??0)+GAME.essencePerRelease;log.push({essence:k.species});break;
+  g.essence[k.species]=(g.essence[k.species]??0)+GAME.essencePerRelease+effectsOf(g).essence;log.push({essence:k.species});break;
  }
  case 'Evolve':{
   const k=g.kaiku.find(x=>x.id===action.id);
@@ -273,13 +364,13 @@ export function reduceGame(state,action,now){
  case 'Talent':{
   if(!TALENT_IDS.includes(action.id))throw Error('Unknown talent.');
   if(talentPoints(g)<1)throw Error('No talent points. Level up first.');
-  if(g.talents[action.id]>=GAME.talentRanks)throw Error('Talent already at maximum rank.');
+  const lock=talentLock(g.talents,action.id);if(lock)throw Error(lock);
   g.talents[action.id]++;mission(s,'talent',log);break;
  }
  case 'Respec':{for(const t of TALENT_IDS)g.talents[t]=0;break;}
  case 'GuardianTribute':{
   // Extra channel Lumen from Guardians still respects the rolling earning cap.
-  const bonus=Math.min(GAME.guardianBonusCap,Object.keys(g.guardians).length*GAME.guardianChannelBonus);
+  const bonus=Math.min(GAME.guardianBonusCap,Object.keys(g.guardians).length*GAME.guardianChannelBonus)+effectsOf(g).channel;
   if(bonus){const r=grantEarnedLumen(s.wallet,bonus,now);s.wallet=r.wallet;if(r.granted)log.push({tribute:r.granted});}
   track(s,[['channel',1]],now,log);
   break;
@@ -294,4 +385,4 @@ export function reduceGame(state,action,now){
  for(const [id,r] of Object.entries(g.rifts))if(now>r.until)delete g.rifts[id];
  return log;
 }
-export const GAME_ACTIONS=['Awaken','Tend','Raise','Link','FinishRift','Depart','Return','StartEncounter','FinishEncounter','Companion','Guardian','Release','Evolve','Talent','Respec','GuardianTribute'];
+export const GAME_ACTIONS=['Awaken','Starter','Free','Wear','Temper','Salvage','Tend','Raise','Link','FinishRift','Depart','Return','StartEncounter','FinishEncounter','Companion','Guardian','Release','Evolve','Talent','Respec','GuardianTribute'];
