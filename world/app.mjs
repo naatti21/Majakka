@@ -610,7 +610,8 @@ function closePanel(){
 }
 for(const c of controls){
  c.setAttribute('aria-expanded','false');
- c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab?closePanel():openPanel(c.dataset.tab);
+ // With a beacon open, the Map button goes back to the overview before it closes anything.
+ c.onclick=()=>!sheet.hidden&&sheet.dataset.view===c.dataset.tab&&!selected?closePanel():openPanel(c.dataset.tab);
 }
 $('wallet').onclick=()=>{openPanel('world');$('channel').focus({preventScroll:true});};
 $('close').onclick=closePanel;

@@ -27,6 +27,16 @@ const playEncounter=page=>page.locator('.encounter').evaluate(box=>new Promise((
   requestAnimationFrame(step);
  })();
 }));
+// Plays a battle to its end with the marked answers, tapping when the rings meet.
+const playBattle=async page=>{
+ const box=page.locator('.battle');
+ for(let i=0;i<14&&!await box.getAttribute('data-result');i++){
+  await page.waitForFunction(()=>document.querySelector('.battle')?.dataset.result||document.querySelector('.battle .move:not([disabled])'));
+  if(await box.getAttribute('data-result'))break;
+  const answer=page.locator('.battle .move.counter:not([disabled])');await (await answer.count()?answer.first():page.locator('.battle .move:not([disabled])').first()).click();
+  await page.waitForTimeout(650);await page.mouse.click(190,300);await page.waitForTimeout(500);
+ }
+};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
  for(const [width,height] of [[390,844],[412,915]]){
@@ -50,13 +60,16 @@ try{
   assert(await p.locator('.sheet').isHidden());
   await pin.click();
   assert.equal(await p.locator('[data-tab=world]').getAttribute('aria-expanded'),'true');
-  await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
+  await p.locator('#survey>summary').click();await p.locator('#evidence').selectOption('walkup');await p.locator('#study').click();await p.waitForFunction(()=>document.querySelector('#study').disabled);
   if(width===390){
    const session=await ctx.newCDPSession(p);
    await session.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'denied',origin:new URL(base).origin,browserContextId:(await session.send('Target.getTargetInfo')).targetInfo.browserContextId});
+   await p.locator('[data-tab=world]').click();assert(await p.locator('#overview').isVisible(),'the Map button leads back from a beacon');
    await p.locator('#gps').click();await p.waitForFunction(()=>document.querySelector('#fix').textContent.includes('denied'));
+   const openPin=async()=>{if(await p.locator('#close').isVisible())await p.locator('#close').click();await pin.click();if(!await p.locator('#survey').evaluate(d=>d.open))await p.locator('#survey>summary').click();};
+   await openPin();assert(await p.locator('#visit').isVisible());
    assert(await p.locator('#visit').isDisabled());assert.equal(await p.locator('.player-range').count(),0);
-   await ctx.grantPermissions(['geolocation'],{origin:new URL(base).origin});
+   await p.locator('[data-tab=world]').click();await ctx.grantPermissions(['geolocation'],{origin:new URL(base).origin});
    await p.waitForFunction(async()=>(await navigator.permissions.query({name:'geolocation'})).state==='granted');
    await ctx.setGeolocation({latitude:61.498723,longitude:23.760697,accuracy:80});
    await p.locator('#gps').click();
@@ -67,12 +80,12 @@ try{
    assert.equal(await p.locator('#survey-range').innerText(),'Survey 146 m');
    const size=async cls=>(await p.locator(cls).boundingBox()).width;
    assert(await size('.survey-zone')>await size('.kaiku-zone'));
-   await p.locator('#visit').click();
+   await openPin();await p.locator('#visit').click();
    await p.locator('#close').click();await p.locator('[data-tab=world]').click();
    await p.locator('#region').selectOption('nokia');await p.waitForSelector('#places button');
    await p.getByRole('button',{name:'Ossi Somman veistospuisto'}).click();
    assert(await p.locator('#visit').isHidden());assert.equal(await p.locator('#balance').textContent(),'8');
-   await p.locator('#locate').click();await pin.waitFor();
+   await p.locator('[data-tab=world]').click();await p.locator('#locate').click();await pin.waitFor();
    await p.locator('#gps-center').click();
    await p.screenshot({path:output+'/player-390.png'});
    await p.locator('[data-tab=world]').click();
@@ -87,7 +100,7 @@ try{
   await p.screenshot({path:output+'/atlas-'+width+'.png',fullPage:true});
   if(width===412){
    await p.route('**/data/ruovesi-*.json',r=>r.fulfill({status:503,body:''}));
-   await p.locator('#region').selectOption('ruovesi');
+   await p.locator('[data-tab=world]').click();await p.locator('#region').selectOption('ruovesi');
    await p.waitForFunction(()=>document.querySelector('#catalog').textContent.includes('unavailable'));
    assert.equal(await p.locator('.pin').count(),0);
    await p.locator('#channel').click();await p.waitForFunction(()=>document.querySelector('#balance').textContent==='12');
@@ -170,13 +183,13 @@ try{
   await playEncounter(loop);
   await loop.locator('.enc-leave').click();
  }
- assert.match(await loop.locator('#kaiku-count').textContent(),/^[12]$/,'No Kaiku bonded · '+await loop.locator('#response').textContent()+' · '+JSON.stringify(loopErrors));
+ await loop.locator('[data-tab=journal]').click();assert.match(await loop.locator('#stats').textContent(),/· [12] Kaiku ·/,'No Kaiku bonded · '+await loop.locator('#response').textContent()+' · '+JSON.stringify(loopErrors));
  const link=async(a,b)=>{await place(a);const v=await loop.locator('#link-target option',{hasText:b}).getAttribute('value');await loop.locator('#link-target').selectOption(v);await loop.locator('#link').click();await loop.waitForTimeout(250);};
- await link(names[0],names[1]);await loop.locator('#channel').click();await loop.waitForTimeout(250);
+ await link(names[0],names[1]);await loop.locator('#wallet').click();await loop.locator('#channel').click();await loop.waitForTimeout(250);
  await link(names[1],names[2]);await link(names[2],names[0]);
  await loop.locator('[data-tab=journal]').click();
- assert.match(await loop.locator('#stats').textContent(),/3 Nodes awakened · 3 links · 1 fields/);
- await loop.locator('[data-tab=talents]').click();await loop.locator('.talent button').first().click();
+ assert.match(await loop.locator('#stats').textContent(),/3 beacons lit · 3 threads · 1 fields?/);
+ await loop.locator('[data-tab=talents]').click();await loop.locator('.talent.open').first().click();await loop.locator('#learn').click();await loop.waitForFunction(()=>document.querySelector('.talent.has'));
  await loop.reload();await loop.locator('.gnode').first().waitFor().catch(async e=>{throw Error(e.message+' · gnodes '+await loop.locator('.gnode').count()+' · status '+await loop.locator('#map-status').textContent()+' · ready '+await loop.locator('#map').getAttribute('data-ready')+' · errors '+JSON.stringify(loopErrors));});await loop.waitForSelector('#map[data-ready="true"]');await loop.waitForTimeout(800);
  assert(Number(await loop.locator('#level').textContent())>=3);
  await loop.screenshot({path:output+'/world-loop-412.png'});
@@ -234,13 +247,29 @@ try{
  assert.deepEqual(touch,['down','up','false','cancel']);
  assert.deepEqual(fieldErrors,[]);await outdoors.close();
  console.log('Beacon engine: walked to a generated beacon, lit it free, tended it; no position stored or sent.');
+ // World 1.2 first minutes: pick a Kaiku, follow the quest card, win a beacon back, take the reward.
+ const story=await (await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage(),storyErrors=[];story.on('pageerror',e=>storyErrors.push(e.message));
+ await story.route('https://tiles.openfreemap.org/**',r=>r.abort());await story.goto(base);
+ await story.locator('#starters button').first().click();await story.locator('.gnode').first().waitFor();
+ await story.locator('#next-go').click();await story.locator('#fight').click();await story.locator('.battle .primary').click();
+ await playBattle(story);assert.equal(await story.locator('.battle').getAttribute('data-result'),'won','the first suggested guard is beatable');
+ await story.locator('.battle-panel .primary').click();await story.locator('#reward[open]').waitFor();
+ assert(await story.locator('#reward .item-card').count()===1);await story.locator('#reward .primary').click();
+ await story.locator('.gnode.awake').first().waitFor({state:'attached'});assert.equal(await story.locator('#balance').textContent(),'8','a won beacon costs no Lumen');
+ for(const [view,seen] of [['trees','.talent'],['gear','.doll .slot'],['stats','.stat-table .stat']]){if(await story.locator('.sheet').isHidden())await story.locator('.dock [data-tab=talents]').click();await story.locator(`[data-keeper=${view}]`).click();await story.locator(seen).first().waitFor();}
+ assert(await story.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await story.reload();await story.locator('.gnode.awake').first().waitFor({state:'attached'});assert(Number(await story.locator('#level').textContent())>=2);
+ assert.deepEqual(storyErrors,[]);await story.context().close();
+ console.log('First minutes: starter chosen, quest followed, guard beaten, beacon lit, reward kept after a reload.');
  // World 1.1 rift: play a duel to its end, whatever the result.
  await loop.locator('#listen').click();
  if(await loop.locator('#rift-list button').count()){
   await loop.locator('#rift-list button').first().click();await loop.locator('.rift .primary').click();
-  for(let i=0;i<9&&!await loop.locator('.rift').getAttribute('data-result');i++){await loop.locator('.rift .move:not([disabled])').first().click();await loop.waitForTimeout(500);}
+  await playBattle(loop);
   assert.match(await loop.locator('.rift').getAttribute('data-result'),/won|lost/);
+  const won=await loop.locator('.rift').getAttribute('data-result')==='won';
   await loop.locator('.rift .primary').click();await loop.locator('.rift').waitFor({state:'detached'});
+  if(won){await loop.locator('#reward[open]').waitFor();await loop.locator('#reward .primary').click();}
   console.log('Gloom rift: a full duel was played and recorded.');
  }else{console.log('Gloom rift: none open in this view right now; rules are covered by tests/world-play.test.mjs.');await loop.locator('[aria-label="Close signals"]').click();}
  await loop.locator('[data-tab=kaiku]').click();await loop.locator('[data-seg=journeys]').click();

@@ -38,7 +38,7 @@ header .energy{gap:13px;padding:0 15px;min-height:44px;border-radius:22px}.coin,
 
 /* names and level marks on the map */
 .gnode span{background:#1d1436e8;border:0;border-radius:7px;color:#e6daf7;font-weight:600;font-size:11px;padding:2px 7px}.gnode.awake span{background:#ffe9c2;color:#4a2608}
-.gnode em{position:absolute;left:50%;top:2px;transform:translateX(12px);font:600 15px/18px var(--head);min-width:20px;padding:0 5px;text-align:center;border-radius:7px;background:#3b8f63;color:#fff;box-shadow:0 0 0 2px #150e28}.gnode em[hidden]{display:none}.gnode em[data-danger=hard]{background:#d98a24}.gnode em[data-danger=deadly]{background:#b8343a}
+.gnode em{white-space:nowrap;width:max-content;position:absolute;left:50%;top:2px;transform:translateX(12px);font:600 15px/18px var(--head);min-width:20px;padding:0 5px;text-align:center;border-radius:7px;background:#3b8f63;color:#fff;box-shadow:0 0 0 2px #150e28}.gnode em[hidden]{display:none}.gnode em[data-danger=hard]{background:#d98a24}.gnode em[data-danger=deadly]{background:#b8343a}
 .w3d.far .gnode.quiet em{display:none}.pin{background:#1d1436e8;border:1px solid var(--gold);color:#ffe9c2;border-radius:8px;min-height:0;padding:3px 8px;box-shadow:none;font-size:11px}
 .gloom span{background:#1d1436;border:0;color:var(--shard)}.player-range .avatar{opacity:0}#map:not(.w3d) .player-range .avatar{opacity:1}
 
