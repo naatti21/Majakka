@@ -15,7 +15,7 @@ for(const f of files)await copy(f);
 for(const pkg of ['maplibre-gl','three','@fontsource/inter']){
  const dir='world/node_modules/'+pkg;
  const target='world/vendor/'+pkg;
- for(const f of pkg==='maplibre-gl'?['dist','LICENSE.txt']:pkg==='three'?['build','LICENSE']:['files','LICENSE']){
+ for(const f of pkg==='maplibre-gl'?['dist','LICENSE.txt']:pkg==='three'?['build','examples/jsm/loaders/GLTFLoader.js','examples/jsm/utils','LICENSE']:['files','LICENSE']){
   try{await copy(dir+'/'+f,target+'/'+f);}catch(e){if(f==='LICENSE.txt'||f==='LICENSE'){if(e.code==='ENOENT')continue;}throw e;}
  }
 }

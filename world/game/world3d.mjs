@@ -7,12 +7,13 @@
 // Everything that repeats is instanced (see bake.mjs). Nothing here moves an object away from
 // its map anchor: animation only rotates or scales parts in place.
 import {buildCreature,CREATURE_IDS} from './creatures.mjs';
-import {bake,lean} from './bake.mjs';
+import {sculptedModels} from './models.mjs';
+import {bake,lean,lookUniforms,mapLook} from './bake.mjs';
 import {buildKeeper,partsOf} from './keeper3d.mjs';
 
 // Great places tower over the street, wayside lights are small lanterns.
 const SIZE={great:.98,place:.76,wayside:.52};
-const TOWER_PX=96,KAIKU_PX=46,MAX_KAIKU=48,EARTH=40075016.686;
+const TOWER_PX=100,KAIKU_PX=58,MAX_KAIKU=48,EARTH=40075016.686;
 
 // Overview (14) to close-up (17.5). Keep the same proportions for
 // creatures, their halos and shadows, and for towers and lantern anchors.
@@ -89,7 +90,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   const all=partsOf(model.group),lamp=all.filter(p=>p.material.isMeshBasicMaterial),body=all.filter(p=>!p.material.isMeshBasicMaterial);
   const lampY=lamp.length?lamp.reduce((s,p)=>s+p.matrix.elements[13],0)/lamp.length:(box.max.y-box.min.y)*.75;
   const k={height:box.max.y-box.min.y,lampY,radius:Math.max(box.max.x-box.min.x,box.max.z-box.min.z)/2,model,
-   body:bake(THREE,body).map(b=>batch(b.geometry,b.material,40)),lit:lamp.length?bake(THREE,lamp).map(b=>batch(b.geometry,b.material,40)):[batch(lampGeo,new THREE.MeshBasicMaterial({color:0xffdbab}),40)]};
+   body:bake(THREE,body,true).map(b=>batch(b.geometry,b.material,40)),lit:lamp.length?bake(THREE,lamp,true).map(b=>batch(b.geometry,b.material,40)):[batch(lampGeo,new THREE.MeshBasicMaterial({color:0xffdbab}),40)]};
   k.off=k.lit.map(b=>batch(b.mesh.geometry,lampOff,40));
   kinds.set(type,k);return k;
  }
@@ -116,7 +117,9 @@ export function worldLayer(THREE,glMap,buildBeacon){
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const v=at(x/n,y/n,4)*.5+at(x/n,y/n,9)*.3+at(x/n,y/n,21)*.2,i=(y*n+x)*4;d[i]=d[i+1]=d[i+2]=v*255;d[i+3]=255;}
   const t=new THREE.DataTexture(d,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;return t;})();
  const veilMat=new THREE.ShaderMaterial({uniforms:{uTime:time,uLight:{value:lightTex},uNoise:{value:noise},uHalf:{value:1},uDark:{value:new THREE.Color(0x0d0720)},uDeep:{value:.66},uWarm:{value:.16}},
-  transparent:true,depthWrite:false,depthTest:false,premultipliedAlpha:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+  // Not in the transparent list: drawn first (renderOrder -5 among opaque objects), so the
+  // Gloom darkens the map under the models and never the lighthouses and Kaiku themselves.
+  transparent:false,depthWrite:false,depthTest:false,premultipliedAlpha:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
   vertexShader:'varying vec2 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:`uniform sampler2D uLight,uNoise;uniform float uTime,uHalf,uDeep,uWarm;uniform vec3 uDark;varying vec2 vP;
    void main(){vec2 uv=vP/(2.*uHalf)+.5;vec2 e=step(vec2(0.),uv)*step(uv,vec2(1.));
@@ -145,11 +148,13 @@ export function worldLayer(THREE,glMap,buildBeacon){
  }
 
  // ---- Kaiku ---------------------------------------------------------------------------
- const rigs=new Map(),small=lean(THREE);
+ const rigs=new Map(),small=lean(THREE,.7);
+ // Sculpted GLB models replace the procedural rig for the species that have one.
+ const sculpted=sculptedModels(THREE,scene,{onReady:()=>soon(),look:m=>mapLook(THREE,m)});let lastTm=0;const shown=[];
  function rig(species){
   if(rigs.has(species))return rigs.get(species);
   const c=buildCreature(small,species),draws=[];
-  c.parts.forEach((p,i)=>{for(const b of bake(THREE,p.meshes))draws.push({part:i,b:batch(b.geometry,b.material,MAX_KAIKU)});for(const m of p.meshes)m.geometry.dispose();});
+  c.parts.forEach((p,i)=>{for(const b of bake(THREE,p.meshes,true))draws.push({part:i,b:batch(b.geometry,b.material,MAX_KAIKU)});for(const m of p.meshes)m.geometry.dispose();});
   const r={c,draws,world:c.parts.map(()=>new THREE.Matrix4())};rigs.set(species,r);return r;
  }
  let keeper=null;
@@ -166,7 +171,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   const c=map.getCenter();origin=glMap.MercatorCoordinate.fromLngLat([c.lng,c.lat]);lamps=new Map();
   for(const t of data.towers){t.pos=posOf(t.location);t.kind=kind(String(t.type||'relay').toLowerCase());t.size=SIZE[t.grade]??.88;t.phase=(hashOf(t.id)%628)/100;lamps.set(keyOf(t.location),t);}
   for(const r of data.rifts){r.pos=posOf(r.location);r.phase=(hashOf(r.id)%628)/100;}
-  for(const k of data.kaiku){k.pos=posOf(k.location);k.hash=k.seed??hashOf(k.id);rig(k.species);}
+  for(const k of data.kaiku){k.pos=posOf(k.location);k.hash=k.seed??hashOf(k.id);if(!sculpted.has(k.species))rig(k.species);}
   if(data.target)data.target.pos=posOf(data.target);
   if(data.keeper)data.keeper.pos=posOf(data.keeper);
   lightKey='';soon();
@@ -204,16 +209,20 @@ export function worldLayer(THREE,glMap,buildBeacon){
   });reps.needsUpdate=true;
   const fields=data.fields.slice(0,MAX_FIELDS);fields.forEach((f,i)=>f.forEach((p,j)=>{const L=lantern(p,towerScale);fieldPos.setXYZ(i*3+j,L.x,L.y*.97,L.z);}));fieldPos.needsUpdate=true;fieldGeo.setDrawRange(0,fields.length*3);
   // Kaiku: one instance per signal, parts animated with a per-signal phase.
+  shown.length=0;
   for(const k of data.kaiku.slice(0,MAX_KAIKU)){
-   const r=rigs.get(k.species);if(!r||!k.pos)continue;
+   if(k.pos&&sculpted.has(k.species)){const z=kScale*(.9+(k.level??1)*.04),foot=z*sculpted.lengthOf(k.species)*.95;
+    shown.push({species:k.species,pos:k.pos,hash:k.hash,scale:z});disc(shadows,k.pos,z*.004,foot,'#fff');disc(rings,k.pos,z*.006,foot*(k.luminous?1.75:1.25),k.luminous?'#ffd46b':k.color||'#7fe3ef');continue;}
+   const r=rigs.get(k.species)??rig(k.species);if(!r||!k.pos)continue;
    const ph=(k.hash%997)/97,z=kScale*(r.c.scale??1)*(.9+(k.level??1)*.04);
    q.setFromAxisAngle(up,(k.hash%360)*Math.PI/180);base.compose(k.pos,q,s.setScalar(z));
    r.c.parts.forEach((p,i)=>{if(p.anim&&!still)p.anim(tm,m2,ph);else m2.identity();m1.multiplyMatrices(p.parent<0?base:r.world[p.parent],p.rest);r.world[i].multiplyMatrices(m1,m2);});
    for(const d of r.draws)d.b.put(r.world[d.part]);
    const foot=z*r.c.length*.95;disc(shadows,k.pos,z*.004,foot,'#fff');disc(rings,k.pos,z*.006,foot*(k.luminous?1.75:1.25),k.luminous?'#ffd46b':k.color||'#7fe3ef');
   }
+  sculpted.place(shown,Math.min(.1,Math.max(0,tm-lastTm)),still);lastTm=tm;
   if(data.keeper?.pos){
-   keeper??=bake(THREE,partsOf(buildKeeper(THREE,{cloak:data.keeper.cloak}))).map(b=>batch(b.geometry,b.material,1));
+   keeper??=bake(THREE,partsOf(buildKeeper(THREE,{cloak:data.keeper.cloak})),true).map(b=>batch(b.geometry,b.material,1));
    const z=kScale*1.75;for(const b of keeper)put(b,data.keeper.pos,0,z,q.setFromAxisAngle(up,.35+(still?0:Math.sin(tm*.7)*.12)));
    disc(shadows,data.keeper.pos,.2,z*.75,'#fff');disc(pools,data.keeper.pos,.3,z*2.2,'#c08a3c');
   }
@@ -232,8 +241,11 @@ export function worldLayer(THREE,glMap,buildBeacon){
   const k=origin.meterInMercatorCoordinateUnits();
   projection.makeTranslation(origin.x,origin.y,0).scale(s.set(k,-k,k)).multiply(lift);
   camera.projectionMatrix.fromArray(matrix).multiply(projection);
+  // Eye position for the rim light: the point the projection sends to infinity.
+  eye.set(0,0,1,0).applyMatrix4(inverse.copy(camera.projectionMatrix).invert());if(Math.abs(eye.w)>1e-12&&lookUniforms.uCam.value)lookUniforms.uCam.value.set(eye.x/eye.w,eye.y/eye.w,eye.z/eye.w);
   renderer.render(scene,camera);drawn=performance.now();
  }
+ const eye=new THREE.Vector4(),inverse=new THREE.Matrix4();
  let wanted=true;const soon=()=>{wanted=true;};
  const animated=()=>!reduced&&(data.kaiku.length||data.towers.length||data.rifts.length);
  const quality=governor(step=>{const r=Math.min(devicePixelRatio||1,QUALITY[step]);ratio=r;map?.setPixelRatio?.(r);});
@@ -253,7 +265,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
    map=m;disposed=false;
    if(!renderer){
     canvas=document.createElement('canvas');canvas.className='world3d';canvas.setAttribute('aria-hidden','true');
-    renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});renderer.setClearColor(0,0);
+    renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'});renderer.setClearColor(0,0);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;
     ratio=Math.min(devicePixelRatio||1,QUALITY[quality.step]);m.getCanvas().after(canvas);
    }
    cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);place();
@@ -261,7 +273,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   // Daylight is brighter and dims the additive glow; dusk and dawn warm the key light.
   setLight(name){
    const [sky,key,col,beam,deep,warm]={night:[1.9,2.6,0xfff0d6,1,.62,.016],dawn:[2.1,2.9,0xffd0b0,.8,.66,.012],day:[2.7,3.4,0xfff8e8,.55,.7,.004],dusk:[1.9,2.8,0xffb48e,.9,.64,.014]}[name]??[1.9,2.6,0xfff0d6,1,.62,.016];
-   ambient.intensity=sky;sun.intensity=key;sun.color.setHex(col);beamMat.uniforms.uColor.value.setHex(0xffe2a8).multiplyScalar(beam);veilMat.uniforms.uDeep.value=deep;veilMat.uniforms.uWarm.value=warm;soon();
+   lookUniforms.uRim.value=name==='day'?.45:.85;ambient.intensity=sky;sun.intensity=key;sun.color.setHex(col);beamMat.uniforms.uColor.value.setHex(0xffe2a8).multiplyScalar(beam);veilMat.uniforms.uDeep.value=deep;veilMat.uniforms.uWarm.value=warm;soon();
   },
   setScene(next){
    const dark=new Set(data.towers.filter(t=>!t.awakened).map(t=>t.id));for(const t of next.towers??[])if(t.awakened&&dark.has(t.id)&&!reduced)born.set(t.id,performance.now()+(document.querySelector('.encounter')?300:0));
@@ -275,7 +287,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   // A style change removes the layer and adds it back: keep the models, stop the loop.
   onRemove(){cancelAnimationFrame(raf);matrix=null;},
   dispose(){
-   disposed=true;cancelAnimationFrame(raf);for(const k of kinds.values())k.model.dispose();
+   disposed=true;cancelAnimationFrame(raf);sculpted.dispose();for(const k of kinds.values())k.model.dispose();
    for(const b of batches){b.mesh.geometry.dispose();b.mesh.material.map?.dispose();b.mesh.material.dispose();b.mesh.dispose();}
    for(const t of [lightTex,noise,shadowTex,ringTex,poolTex])t.dispose();veil.geometry.dispose();veilMat.dispose();fieldGeo.dispose();fieldMesh.material.dispose();
    renderer?.dispose();renderer?.forceContextLoss();canvas?.remove();renderer=canvas=map=null;
