@@ -15,3 +15,14 @@ procedural model from `../creatures.mjs`.
 Budget per model for phones: under 15 000 triangles, one 1024 px texture set, under 1.5 MB.
 Original designs only (see `species.mjs` for each Kaiku's look); keep the source file and
 its licence notes next to the `.glb`.
+
+## Flintail
+
+Rebuild from the repository root with `python3 tools/flintail.py` (NumPy).
+The Python source creates the mesh, vertex colours, skeleton and four-second Idle.
+No textures or external assets are required. This original Majakka model references
+the project's own `../assets/flintail/card-concept.webp` and `map-idle.webp`.
+Same rights as the project. No third-party model or separate licence grant.
+
+This is a stylised map interpretation. Confirm the exact ear tips, split of the
+tail light and foreleg marking against the full Art Master before art sign-off.

@@ -48,3 +48,27 @@ test('sculpted models load, replace the species, pool, hide extras, fail soft an
  assert.equal(objects.filter(o=>o.visible).length,1,'unused pool members hide');
  models.dispose();assert.equal(scene.children.length,0);assert(!models.has('FLINTAIL'));
 });
+
+test('Flintail GLB has a skinned, moving, seamless Idle within the map triangle budget',
+ {skip:!existsSync(threePath)&&'world/node_modules not installed'},async()=>{
+ const {GLTFLoader}=await import('../world/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+ const {FLINTAIL:m}=JSON.parse(await readFile(new URL('models.json',dir),'utf8'));
+ const bytes=await readFile(new URL(m.file,dir));
+ const {scene,animations}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+ let triangles=0;
+ scene.traverse(o=>{
+  if(!o.isMesh)return;
+  assert(o.isSkinnedMesh && o.skeleton.bones.length>1);
+  triangles+=o.geometry.index.count/3;
+ });
+ assert(triangles>0 && triangles<15000);
+ const clip=animations.find(a=>a.name===m.clip);
+ assert(clip?.duration>0 && clip.tracks.length>0);
+ for(const track of clip.tracks){
+  const n=track.getValueSize(),v=track.values;
+  assert(scene.getObjectByName(track.name.split('.')[0])?.isBone);
+  assert(v.every(Number.isFinite));
+  assert(v.slice(-n).every((x,i)=>Math.abs(x-v[i])<1e-5));
+  assert(v.some((x,i)=>Math.abs(x-v[i%n])>.001));
+ }
+});

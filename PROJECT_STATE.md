@@ -20,6 +20,7 @@ GPS / real-map game ("The Living World"): the player walks real places, finds No
 - `rifts.mjs`: one battle rule set for guards and rifts, replayed by the reducer (`Free`, `FinishRift`). A move is `[slot, move, timing]`; `['keeper', ability]` costs no turn.
 - `talents.mjs`: three trees, 33 talents, 2 points in a tree per row, arrows need full rank. `gear.mjs`: an item is stored whole, so balance changes never touch owned pieces. `effectsOf` in `progress.mjs` sums talents and gear.
 - Look: `look.css` loads last and holds the 1.2 style; `icons.mjs` is our own icon set; `keeper3d.mjs`, `battle3d.mjs`. Grenze (OFL) for headings. Night palette is a warm lit city: the Gloom veil in `world3d.mjs` does the darkness, so keep the palettes bright.
+- Map Flintail uses the original rigged `world/game/models/flintail.glb` (generator in `tools/flintail.py`). Other species remain procedural. Art review and real phone performance check pending.
 - Speed: `world3d.mjs` draws on its own canvas above the map, so MapLibre only redraws when the map moves. Static models are merged and lightened (`bake.mjs`), a governor lowers resolution when frames are slow. `?qa` exposes `majakkaScene.stats()`.
 - Balance was tuned with a scripted player only. Save stays schema 3; missing 1.2 fields are filled by `completeGame`.
 - Tests: `tests/world-keeper.test.mjs`; `browser-qa.mjs` also plays the first minutes of a new player.

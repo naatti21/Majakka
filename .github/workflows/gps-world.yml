@@ -15,7 +15,9 @@ permissions:
 jobs:
   pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Three full browser passes (local deps, preview build, CDN) in software WebGL; skinned
+    # GLB Kaiku take each pass from ~4 to ~6 min on the shared runner.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
