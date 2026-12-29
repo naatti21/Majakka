@@ -15,7 +15,7 @@ const defaultTools=async()=>{
 const defaultList=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json();};
 
 // tools/list are injectable for tests: tools() -> {load(url)->gltf, clone(object)}.
-export function sculptedModels(THREE,scene,{url='./game/models/models.json',onReady=()=>{},tools=defaultTools,list:readList=defaultList,base=globalThis.location?.href??'http://localhost/'}={}){
+export function sculptedModels(THREE,scene,{url='./game/models/models.json',onReady=()=>{},look=m=>m,tools=defaultTools,list:readList=defaultList,base=globalThis.location?.href??'http://localhost/'}={}){
  const species=new Map();let disposed=false;
  const tasks=(async()=>{
   let list;try{list=await readList(url);}catch{return;}
@@ -31,7 +31,8 @@ export function sculptedModels(THREE,scene,{url='./game/models/models.json',onRe
     const holder=new THREE.Group(),k=(m.height??1)/(size.y||1);
     gltf.scene.position.set(-(box.min.x+box.max.x)/2,-box.min.y,-(box.min.z+box.max.z)/2);
     const inner=new THREE.Group();inner.add(gltf.scene);inner.scale.setScalar(k);inner.rotation.y=(m.yaw??0)*Math.PI/180;holder.add(inner);
-    gltf.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=o.receiveShadow=false;}});
+    // Same rim light and ground shading as the procedural Kaiku, and markings that glow at night.
+    gltf.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=o.receiveShadow=false;for(const mat of [o.material].flat()){if(mat.emissive?.getHex())mat.emissiveIntensity=Math.max(mat.emissiveIntensity,4);look(mat);}}});
     const clip=gltf.animations.find(a=>a.name===m.clip)??gltf.animations[0]??null;
     species.set(id,{proto:holder,clip,clone,pool:[],length:(Math.max(size.x,size.z)*k)||1});
    }catch(e){console.warn('Kaiku model '+id+' unavailable: '+e.message);}

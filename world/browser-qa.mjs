@@ -198,6 +198,8 @@ try{
 
  // World 1.1 outdoors: the engine places beacons from a hand-made tile; walk to one, light it free.
  const start={latitude:61.4985,longitude:23.7634},outdoors=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,permissions:['geolocation'],geolocation:{...start,accuracy:4}});
+ // A shared CI runner can take over 30 s to boot the map on a reload: give these pages a minute.
+ outdoors.setDefaultTimeout(60000);
  const field=await outdoors.newPage(),fieldErrors=[],asked=[];field.on('pageerror',e=>fieldErrors.push(e.message));
  await field.route('https://tiles.openfreemap.org/**',r=>{const u=r.request().url();asked.push(u);
   if(u.endsWith('/planet'))return r.fulfill({json:{tiles:['https://tiles.openfreemap.org/planet/qa/{z}/{x}/{y}.pbf']},headers:{'access-control-allow-origin':'*'}});
@@ -248,7 +250,7 @@ try{
  assert.deepEqual(fieldErrors,[]);await outdoors.close();
  console.log('Beacon engine: walked to a generated beacon, lit it free, tended it; no position stored or sent.');
  // World 1.2 first minutes: pick a Kaiku, follow the quest card, win a beacon back, take the reward.
- const story=await (await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage(),storyErrors=[];story.on('pageerror',e=>storyErrors.push(e.message));
+ const story=await (await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage(),storyErrors=[];story.on('pageerror',e=>storyErrors.push(e.message));story.setDefaultTimeout(60000);
  await story.route('https://tiles.openfreemap.org/**',r=>r.abort());await story.goto(base);
  await story.locator('#starters button').first().click();await story.locator('.gnode').first().waitFor();
  await story.locator('#next-go').click();await story.locator('#fight').click();await story.locator('.battle .primary').click();

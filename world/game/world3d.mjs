@@ -8,7 +8,7 @@
 // its map anchor: animation only rotates or scales parts in place.
 import {buildCreature,CREATURE_IDS} from './creatures.mjs';
 import {sculptedModels} from './models.mjs';
-import {bake,lean,lookUniforms} from './bake.mjs';
+import {bake,lean,lookUniforms,mapLook} from './bake.mjs';
 import {buildKeeper,partsOf} from './keeper3d.mjs';
 
 // Great places tower over the street, wayside lights are small lanterns.
@@ -117,7 +117,9 @@ export function worldLayer(THREE,glMap,buildBeacon){
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const v=at(x/n,y/n,4)*.5+at(x/n,y/n,9)*.3+at(x/n,y/n,21)*.2,i=(y*n+x)*4;d[i]=d[i+1]=d[i+2]=v*255;d[i+3]=255;}
   const t=new THREE.DataTexture(d,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;return t;})();
  const veilMat=new THREE.ShaderMaterial({uniforms:{uTime:time,uLight:{value:lightTex},uNoise:{value:noise},uHalf:{value:1},uDark:{value:new THREE.Color(0x0d0720)},uDeep:{value:.66},uWarm:{value:.16}},
-  transparent:true,depthWrite:false,depthTest:false,premultipliedAlpha:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+  // Not in the transparent list: drawn first (renderOrder -5 among opaque objects), so the
+  // Gloom darkens the map under the models and never the lighthouses and Kaiku themselves.
+  transparent:false,depthWrite:false,depthTest:false,premultipliedAlpha:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
   vertexShader:'varying vec2 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:`uniform sampler2D uLight,uNoise;uniform float uTime,uHalf,uDeep,uWarm;uniform vec3 uDark;varying vec2 vP;
    void main(){vec2 uv=vP/(2.*uHalf)+.5;vec2 e=step(vec2(0.),uv)*step(uv,vec2(1.));
@@ -148,7 +150,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
  // ---- Kaiku ---------------------------------------------------------------------------
  const rigs=new Map(),small=lean(THREE,.7);
  // Sculpted GLB models replace the procedural rig for the species that have one.
- const sculpted=sculptedModels(THREE,scene,{onReady:()=>soon()});let lastTm=0;const shown=[];
+ const sculpted=sculptedModels(THREE,scene,{onReady:()=>soon(),look:m=>mapLook(THREE,m)});let lastTm=0;const shown=[];
  function rig(species){
   if(rigs.has(species))return rigs.get(species);
   const c=buildCreature(small,species),draws=[];
