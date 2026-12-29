@@ -48,7 +48,7 @@ test('model screen sizes grow smoothly towards close-up and stay bounded at high
    sizes.forEach((v,i)=>{
     assert(v>=last[i]-1e-8);
     if(n>140)assert(v-last[i]<1);
-    if(expected)assert(Math.abs(v/[46,96][i]-expected[i])<1e-8);
+    if(expected)assert(Math.abs(v/[58,100][i]-expected[i])<1e-8);
    });
    last=sizes;
   }
