@@ -2,34 +2,42 @@
 // colours move into the vertices, so a whole lighthouse or creature part becomes one draw.
 // Textured or see-through materials keep their own draw.
 const plain=m=>!m.map&&!m.transparent&&(m.isMeshStandardMaterial||m.isMeshBasicMaterial);
-let shared=null;
-// Shared by every baked model: the eye position (scene units) for the rim light, its strength
-// and colour. world3d.mjs updates uCam each frame.
+const shared=new Map();
+// Shared by the map's baked models: the eye position (scene units) for the rim light, its
+// strength and colour. world3d.mjs updates uCam each frame. Other views (battle, stage) use
+// the plain material: their cameras have a view matrix, so these world-space terms don't fit.
 export const lookUniforms={uCam:{value:null},uRim:{value:.85},uRimColor:{value:null}};
-// One lit material for every baked model. `glow` 1 means the colour shines by itself.
-export function bakedMaterial(THREE){
- if(shared)return shared;
- shared=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.08});
- shared.onBeforeCompile=s=>{
-  lookUniforms.uCam.value??=new THREE.Vector3(0,1e6,0);lookUniforms.uRimColor.value??=new THREE.Color(0xbfe9ff);
-  Object.assign(s.uniforms,lookUniforms);
-  // World position for the rim light. The map camera has no view matrix: normals are world-space.
-  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float glow;varying float vGlow;varying vec3 vWorld;').replace('#include <begin_vertex>','#include <begin_vertex>\nvGlow=glow;')
-   .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n{vec4 wp=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwp=instanceMatrix*wp;\n#endif\nvWorld=(modelMatrix*wp).xyz;}');
-  // Soft occlusion on faces turned to the ground, and a fresnel rim that lifts every silhouette
-  // off the dark map, tinted by the model's own colour.
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vGlow;varying vec3 vWorld;uniform vec3 uCam;uniform float uRim;uniform vec3 uRimColor;')
-   .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{vec3 n=normalize(normal);diffuseColor.rgb*=.58+.42*clamp(n.y*.6+.6,0.,1.);float fr=pow(1.-clamp(abs(dot(n,normalize(uCam-vWorld))),0.,1.),2.6);totalEmissiveRadiance+=uRim*fr*mix(uRimColor,vColor.rgb*1.4,.45)*(1.-min(1.,vGlow));}\ntotalEmissiveRadiance+=vColor.rgb*vGlow;diffuseColor.rgb*=1.-min(1.,vGlow);');
+// One lit material per look for every baked model. `glow` 1 means the colour shines by itself.
+export function bakedMaterial(THREE,look=false){
+ if(shared.has(look))return shared.get(look);
+ const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.72,metalness:.08});
+ m.onBeforeCompile=s=>{
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float glow;varying float vGlow;').replace('#include <begin_vertex>','#include <begin_vertex>\nvGlow=glow;');
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vGlow;');
+  let extra='';
+  if(look){
+   lookUniforms.uCam.value??=new THREE.Vector3(0,1e6,0);lookUniforms.uRimColor.value??=new THREE.Color(0xbfe9ff);
+   Object.assign(s.uniforms,lookUniforms);
+   // World position for the rim light. The map camera has no view matrix: normals are world-space.
+   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWorld;')
+    .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n{vec4 wp=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwp=instanceMatrix*wp;\n#endif\nvWorld=(modelMatrix*wp).xyz;}');
+   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWorld;uniform vec3 uCam;uniform float uRim;uniform vec3 uRimColor;');
+   // Soft occlusion on faces turned to the ground, and a fresnel rim that lifts every
+   // silhouette off the dark map, tinted by the model's own colour.
+   extra='{vec3 n=normalize(normal);diffuseColor.rgb*=.58+.42*clamp(n.y*.6+.6,0.,1.);float fr=pow(1.-clamp(abs(dot(n,normalize(uCam-vWorld))),0.,1.),2.6);totalEmissiveRadiance+=uRim*fr*mix(uRimColor,vColor.rgb*1.4,.45)*(1.-min(1.,vGlow));}\n';
+  }
+  s.fragmentShader=s.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+extra+'totalEmissiveRadiance+=vColor.rgb*vGlow;diffuseColor.rgb*=1.-min(1.,vGlow);');
  };
- shared.customProgramCacheKey=()=>'majakka-baked-rim';
- return shared;
+ m.customProgramCacheKey=()=>look?'majakka-baked-look':'majakka-baked';
+ shared.set(look,m);return m;
 }
 // list: [{geometry,material,matrix?}] -> [{geometry,material}]
-export function bake(THREE,list){
+// look: true for the map's models (rim light and ground occlusion).
+export function bake(THREE,list,look=false){
  const out=[],simple=[],own=new Map();
  for(const m of list){if(plain(m.material))simple.push(m);else{if(!own.has(m.material))own.set(m.material,[]);own.get(m.material).push(m);}}
  for(const [material,l] of own)out.push({material,geometry:merge(THREE,l,false)});
- if(simple.length)out.push({material:bakedMaterial(THREE),geometry:merge(THREE,simple,true)});
+ if(simple.length)out.push({material:bakedMaterial(THREE,look),geometry:merge(THREE,simple,true)});
  return out;
 }
 function merge(THREE,list,colours){

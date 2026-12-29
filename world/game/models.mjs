@@ -6,19 +6,26 @@
 //   height: model height in creature units (1 = the procedural creature's height)
 //   yaw:    degrees that turn the model to face +z
 //   clip:   animation name to loop; the first animation when left out
-const MAX_PER_SPECIES=16;
+// As many as the map shows in total (world3d MAX_KAIKU), so no listed Kaiku goes undrawn.
+export const MAX_PER_SPECIES=48;
+const defaultTools=async()=>{
+ const [{GLTFLoader},{clone}]=await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
+ const loader=new GLTFLoader();return {load:u=>loader.loadAsync(u),clone};
+};
+const defaultList=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json();};
 
-export function sculptedModels(THREE,scene,{url='./game/models/models.json',onReady=()=>{}}={}){
+// tools/list are injectable for tests: tools() -> {load(url)->gltf, clone(object)}.
+export function sculptedModels(THREE,scene,{url='./game/models/models.json',onReady=()=>{},tools=defaultTools,list:readList=defaultList,base=globalThis.location?.href??'http://localhost/'}={}){
  const species=new Map();let disposed=false;
  const tasks=(async()=>{
-  let list;try{const r=await fetch(url);if(!r.ok)return;list=await r.json();}catch{return;}
+  let list;try{list=await readList(url);}catch{return;}
   const entries=Object.entries(list??{}).filter(([,m])=>typeof m?.file==='string'&&/^[\w.-]+\.glb$/.test(m.file));
   if(!entries.length||disposed)return;
-  const [{GLTFLoader},{clone}]=await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
-  const loader=new GLTFLoader();
+  let kit;try{kit=await tools();}catch(e){console.warn('Kaiku model loader unavailable: '+e.message);return;}
+  const {clone}=kit;
   await Promise.all(entries.map(async([id,m])=>{
    try{
-    const gltf=await loader.loadAsync(new URL(m.file,new URL(url,location.href)).href);if(disposed)return;
+    const gltf=await kit.load(new URL(m.file,new URL(url,base)).href);if(disposed)return;
     const box=new THREE.Box3().setFromObject(gltf.scene),size=box.getSize(new THREE.Vector3());
     // Normalise once: feet on the ground, centred, facing +z, one creature unit tall.
     const holder=new THREE.Group(),k=(m.height??1)/(size.y||1);

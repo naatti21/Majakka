@@ -90,7 +90,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   const all=partsOf(model.group),lamp=all.filter(p=>p.material.isMeshBasicMaterial),body=all.filter(p=>!p.material.isMeshBasicMaterial);
   const lampY=lamp.length?lamp.reduce((s,p)=>s+p.matrix.elements[13],0)/lamp.length:(box.max.y-box.min.y)*.75;
   const k={height:box.max.y-box.min.y,lampY,radius:Math.max(box.max.x-box.min.x,box.max.z-box.min.z)/2,model,
-   body:bake(THREE,body).map(b=>batch(b.geometry,b.material,40)),lit:lamp.length?bake(THREE,lamp).map(b=>batch(b.geometry,b.material,40)):[batch(lampGeo,new THREE.MeshBasicMaterial({color:0xffdbab}),40)]};
+   body:bake(THREE,body,true).map(b=>batch(b.geometry,b.material,40)),lit:lamp.length?bake(THREE,lamp,true).map(b=>batch(b.geometry,b.material,40)):[batch(lampGeo,new THREE.MeshBasicMaterial({color:0xffdbab}),40)]};
   k.off=k.lit.map(b=>batch(b.mesh.geometry,lampOff,40));
   kinds.set(type,k);return k;
  }
@@ -152,7 +152,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
  function rig(species){
   if(rigs.has(species))return rigs.get(species);
   const c=buildCreature(small,species),draws=[];
-  c.parts.forEach((p,i)=>{for(const b of bake(THREE,p.meshes))draws.push({part:i,b:batch(b.geometry,b.material,MAX_KAIKU)});for(const m of p.meshes)m.geometry.dispose();});
+  c.parts.forEach((p,i)=>{for(const b of bake(THREE,p.meshes,true))draws.push({part:i,b:batch(b.geometry,b.material,MAX_KAIKU)});for(const m of p.meshes)m.geometry.dispose();});
   const r={c,draws,world:c.parts.map(()=>new THREE.Matrix4())};rigs.set(species,r);return r;
  }
  let keeper=null;
@@ -220,7 +220,7 @@ export function worldLayer(THREE,glMap,buildBeacon){
   }
   sculpted.place(shown,Math.min(.1,Math.max(0,tm-lastTm)),still);lastTm=tm;
   if(data.keeper?.pos){
-   keeper??=bake(THREE,partsOf(buildKeeper(THREE,{cloak:data.keeper.cloak}))).map(b=>batch(b.geometry,b.material,1));
+   keeper??=bake(THREE,partsOf(buildKeeper(THREE,{cloak:data.keeper.cloak})),true).map(b=>batch(b.geometry,b.material,1));
    const z=kScale*1.75;for(const b of keeper)put(b,data.keeper.pos,0,z,q.setFromAxisAngle(up,.35+(still?0:Math.sin(tm*.7)*.12)));
    disc(shadows,data.keeper.pos,.2,z*.75,'#fff');disc(pools,data.keeper.pos,.3,z*2.2,'#c08a3c');
   }
