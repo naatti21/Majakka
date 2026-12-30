@@ -94,9 +94,10 @@ test('the stage draws a loaded GLB, falls back to the procedural rig and never s
 test('the stage stops waiting for models after its timeout',{skip:!existsSync(threePath)&&'world/node_modules not installed'},async()=>{
  const THREE=await import(threePath.href);
  const stage=await import('../world/game/stage.mjs?slow');
- const t0=Date.now();
- assert.equal(await stage.initStage({three:THREE,makeRenderer:()=>({setSize(){},render(){},domElement:{}}),wait:60,models:{base:'http://test/world/',
-  list:async()=>({FLINTAIL:{file:'flintail.glb'}}),tools:()=>new Promise(()=>{})}}),true);
+ const t0=Date.now(),boot=stage.initStage({three:THREE,makeRenderer:()=>({setSize(){},render(){},domElement:{}}),wait:60,models:{base:'http://test/world/',
+  list:async()=>({FLINTAIL:{file:'flintail.glb'}}),tools:()=>new Promise(()=>{})}});
+ assert.equal(stage.stageForTests.starting(),true,'no portraits are painted while models load');
+ assert.equal(await boot,true);assert.equal(stage.stageForTests.starting(),false);
  assert(Date.now()-t0<1000,'portraits do not wait for a model that never arrives');
  assert(!stage.stageForTests.rig('FLINTAIL').sculpted,'until then the procedural rig is used');
 });

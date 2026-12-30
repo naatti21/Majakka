@@ -5,10 +5,11 @@ import {SPECIES} from './species.mjs';
 import {buildKeeper} from './keeper3d.mjs';
 import {sculptedModels} from './models.mjs';
 const SIZE=224;
-let T,build,renderer,scene,camera,key,rim,sculpted=null,live=null,failed=false;
+let T,build,renderer,scene,camera,key,rim,sculpted=null,starting=false,live=null,failed=false;
 const rigs=new Map(),cache=new Map();
 // Options are for tests: THREE, a renderer stand-in, sculptedModels options and the wait.
 export async function initStage({three,makeRenderer,models={},wait=4000}={}){
+ starting=true;
  try{
   const [{THREE},{buildCreature}]=await Promise.all([three?{THREE:three}:import('../three.mjs'),import('./creatures.mjs')]);
   T=THREE;build=buildCreature;
@@ -19,9 +20,12 @@ export async function initStage({three,makeRenderer,models={},wait=4000}={}){
   key=new T.DirectionalLight(0xfff0d6,2.8);key.position.set(-3,5,4);scene.add(key);
   rim=new T.DirectionalLight(0xffffff,3.4);rim.position.set(3,3,-5);scene.add(rim);
   // Sculpted GLB Kaiku (game/models) take the close-up too. Portraits wait up to 4 s for them.
-  sculpted=sculptedModels(T,scene,models);
+  // No portraits while models load, so a procedural stand-in is never cached for a GLB
+  // species; a model that arrives after the wait drops its species' cached portraits.
+  sculpted=sculptedModels(T,scene,{...models,onReady:()=>{for(const k of [...cache.keys()])if(sculpted.has(k.split(':')[0]))cache.delete(k);}});
   let timer;await Promise.race([sculpted.ready,new Promise(r=>{timer=setTimeout(r,wait);})]);clearTimeout(timer);
  }catch{failed=true;}
+ starting=false;
  return !failed;
 }
 function rig(id){
@@ -61,7 +65,7 @@ function draw(r,{t,yaw,zoom=1,color}){
 export function portrait(id,{silhouette=false}={}){
  const k=id+(silhouette?':dark':'');
  if(cache.has(k))return cache.get(k);
- if(failed||!renderer||live)return null;
+ if(failed||!renderer||live||starting)return null;
  try{
   draw(rig(id),{t:1.3,yaw:.62,zoom:1.12,color:SPECIES[id].color});
   const c=document.createElement('canvas');c.width=c.height=SIZE;const x=c.getContext('2d');
@@ -113,4 +117,4 @@ export function openStage(host,id){
  };
 }
 // Test hook: which model a species gets and what one stage frame leaves in the scene.
-export const stageForTests={rig:id=>rig(id),draw:(id,o={})=>draw(rig(id),{t:1,yaw:0,...o}),scene:()=>scene};
+export const stageForTests={starting:()=>starting,cached:()=>[...cache.keys()],rig:id=>rig(id),draw:(id,o={})=>draw(rig(id),{t:1,yaw:0,...o}),scene:()=>scene};
