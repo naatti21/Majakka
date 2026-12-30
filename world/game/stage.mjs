@@ -7,19 +7,20 @@ import {sculptedModels} from './models.mjs';
 const SIZE=224;
 let T,build,renderer,scene,camera,key,rim,sculpted=null,live=null,failed=false;
 const rigs=new Map(),cache=new Map();
-export async function initStage(){
+// Options are for tests: THREE, a renderer stand-in, sculptedModels options and the wait.
+export async function initStage({three,makeRenderer,models={},wait=4000}={}){
  try{
-  const [{THREE},{buildCreature}]=await Promise.all([import('../three.mjs'),import('./creatures.mjs')]);
+  const [{THREE},{buildCreature}]=await Promise.all([three?{THREE:three}:import('../three.mjs'),import('./creatures.mjs')]);
   T=THREE;build=buildCreature;
-  renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
+  renderer=makeRenderer?makeRenderer():new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   renderer.setSize(SIZE,SIZE,false);
   scene=new T.Scene();camera=new T.PerspectiveCamera(30,1,.1,30);
   scene.add(new T.HemisphereLight(0xe2f2ff,0x1b2a3a,1.7));
   key=new T.DirectionalLight(0xfff0d6,2.8);key.position.set(-3,5,4);scene.add(key);
   rim=new T.DirectionalLight(0xffffff,3.4);rim.position.set(3,3,-5);scene.add(rim);
   // Sculpted GLB Kaiku (game/models) take the close-up too. Portraits wait up to 4 s for them.
-  sculpted=sculptedModels(T,scene,{});
-  await Promise.race([sculpted.ready,new Promise(r=>setTimeout(r,4000))]);
+  sculpted=sculptedModels(T,scene,models);
+  let timer;await Promise.race([sculpted.ready,new Promise(r=>{timer=setTimeout(r,wait);})]);clearTimeout(timer);
  }catch{failed=true;}
  return !failed;
 }
@@ -111,3 +112,5 @@ export function openStage(host,id){
   close(){cancelAnimationFrame(raf);canvas.remove();renderer.setSize(SIZE,SIZE,false);live=null;}
  };
 }
+// Test hook: which model a species gets and what one stage frame leaves in the scene.
+export const stageForTests={rig:id=>rig(id),draw:(id,o={})=>draw(rig(id),{t:1,yaw:0,...o}),scene:()=>scene};
