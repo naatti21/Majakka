@@ -72,3 +72,32 @@ test('Flintail GLB has a skinned, moving, seamless Idle within the map triangle 
   assert(v.some((x,i)=>Math.abs(x-v[i%n])>.001));
  }
 });
+
+// The Kaiku stage (encounter close-up and card portraits) uses the same models.
+test('the stage draws a loaded GLB, falls back to the procedural rig and never shows both',{skip:!existsSync(threePath)&&'world/node_modules not installed'},async()=>{
+ const THREE=await import(threePath.href);
+ const stage=await import('../world/game/stage.mjs?glb');
+ const gltf=()=>{const g=new THREE.Group();g.name='glb';g.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,3),new THREE.MeshStandardMaterial()));return {scene:g,animations:[]};};
+ const fake=()=>({setSize(){},render(){},setPixelRatio(){},domElement:{}});
+ assert.equal(await stage.initStage({three:THREE,makeRenderer:fake,models:{base:'http://test/world/',
+  list:async()=>({FLINTAIL:{file:'flintail.glb'},MOSSWAKE:{file:'broken.glb'}}),
+  tools:async()=>({clone:o=>o.clone(true),load:async u=>{if(u.endsWith('broken.glb'))throw Error('404');return gltf();}})}}),true);
+ const {rig,draw,scene}=stage.stageForTests;
+ assert.equal(rig('FLINTAIL').sculpted,'FLINTAIL','a loaded GLB takes the stage');
+ assert(!rig('MOSSWAKE').sculpted,'a failed load keeps the procedural rig');
+ const glbShown=()=>scene().children.filter(o=>o.visible&&o.getObjectByName('glb')).length;
+ const procShown=id=>scene().children.includes(rig(id).group);
+ draw('FLINTAIL');assert.equal(glbShown(),1);
+ draw('MOSSWAKE');assert.equal(glbShown(),0,'switching to a procedural Kaiku hides the GLB');assert(procShown('MOSSWAKE'));
+ draw('FLINTAIL');assert.equal(glbShown(),1);assert(!procShown('MOSSWAKE'),'and back again removes the procedural rig');
+});
+test('the stage stops waiting for models after its timeout',{skip:!existsSync(threePath)&&'world/node_modules not installed'},async()=>{
+ const THREE=await import(threePath.href);
+ const stage=await import('../world/game/stage.mjs?slow');
+ const t0=Date.now(),boot=stage.initStage({three:THREE,makeRenderer:()=>({setSize(){},render(){},domElement:{}}),wait:60,models:{base:'http://test/world/',
+  list:async()=>({FLINTAIL:{file:'flintail.glb'}}),tools:()=>new Promise(()=>{})}});
+ assert.equal(stage.stageForTests.starting(),true,'no portraits are painted while models load');
+ assert.equal(await boot,true);assert.equal(stage.stageForTests.starting(),false);
+ assert(Date.now()-t0<1000,'portraits do not wait for a model that never arrives');
+ assert(!stage.stageForTests.rig('FLINTAIL').sculpted,'until then the procedural rig is used');
+});
